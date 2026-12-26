@@ -379,6 +379,7 @@ private:
     std::vector<std::unique_ptr<render::GpuModel>> link_parts_;
     float glow_gain_ = 0;
     std::array<std::array<std::unique_ptr<render::GpuModel>, 2>, 4> wheels_; // [wheel][turning]: tire and wheel
+    std::array<std::unique_ptr<render::GpuModel>, 4> rims_; // the wheel without its tire (a blowout)
     // Showroom wheels (Options::showroom_car): the nearest level's tire and wheel per wheel, and the masks of their spin
     // blur's filter (render::DrawItem::spin_mask_shape) for the face on the -x side [0] and the +x side [1].
     std::array<std::unique_ptr<render::GpuModel>, 4> showroom_wheels_;

@@ -1112,8 +1112,9 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
             const int axle = int(w / 2), side = int(w & 1);
             const u32 tire_at = c.tire[axle] ? c.tire[axle] : c.tire[0];
             for (int turning = 0; turning < 2; ++turning) {
-                scene::Model both;
+                scene::Model both, bare;
                 both.name = name + "/wheel";
+                bare.name = name + "/rim";
                 if (tire_at) {
                     const ByteSpan tire_set = file.subspan(tire_at);
                     const mdls::Header th = mdls::read_header(tire_set);
@@ -1142,7 +1143,12 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
                     for (scene::Mesh& mesh : wheel.meshes) mesh.lod = lod;
                     if (fitted_rim ? (w & 1) != 0 : is_mirror_model(wheel_set, w)) mirror_z(wheel);
                     if (opt.clamp_rim_highlights) clamp_rim_highlights(wheel);
+                    if (!turning) gt3r::course::append_model(bare, scene::Model(wheel));
                     gt3r::course::append_model(both, std::move(wheel));
+                }
+                if (!turning && !bare.meshes.empty()) {
+                    scale_wheel_normals(bare, spec.rim_radius[axle]);
+                    to_gpu(rims_[w], std::move(bare));
                 }
                 bool any = false;
                 for (const scene::Mesh& mesh : both.meshes) any |= !mesh.indices.empty();
@@ -1796,6 +1802,12 @@ void CarVisual::add_items(std::vector<render::DrawItem>& items, const CarState& 
         // (The program's matrix at the wheel's callback is in the body's frame: taken into the course's around the body.)
         Mat4 m = wheel_matrix(s, spec_, w);
         if (wheel_program_[size_t(w)].m != Mat4{}.m) m = body * wheel_program_[size_t(w)] * render::inverse(body) * m;
+        if (s.wheels[w].blown && rims_[size_t(w)]) { // the bare rim, lowered by the sidewall onto the road
+            const float drop = std::max(0.0f, spec_.tire_radius[w / 2] - spec_.rim_radius[w / 2] - 0.012f);
+            const render::Vec3 down{-s.up.x * drop, -s.up.y * drop, -s.up.z * drop};
+            items.push_back({rims_[size_t(w)].get(), render::translate(down) * m, std::min(lod, kWheelLevels - 1)});
+            continue;
+        }
         if (const render::GpuModel* near = showroom_wheels_[size_t(w)].get(); near && lod == 0) {
             // The showroom wheel, its turning shown by copies of it turned back over the last step's turn about its axle
             // (+x; the right wheels' frame turned half a turn about y, so their turn the other way).

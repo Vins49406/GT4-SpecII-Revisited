@@ -50,6 +50,7 @@ struct WheelState {
     float slip = 0;       // 0 gripping .. 1 sliding (smoke, squeal)
     float slip_angle = 0, slip_ratio = 0; // the tire's (radians; 1: locked or spinning), for the in-car view's shake
     float slip_speed = 0; // the rim's speed less the hub's along the car (m/s; + spinning, - locked): the leaves it throws up
+    bool blown = false;   // the tire is gone (sim/blowout.h): only the rim is drawn
     float brake_heat = 0; // the brake's heat (the simulation's wheel +0xA4): its disc glows by its square
     bool on_ground = true;
     // The simulation's ground height under the wheel (course y; the wheel's ground record, kept from its last find while

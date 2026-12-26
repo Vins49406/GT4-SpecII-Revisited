@@ -1,3 +1,4 @@
+#include "gt4r/sim/blowout.h"
 #include "gt4r/sim/session.h"
 #include "gt4r/sim/program_prologue.h"
 
@@ -992,6 +993,10 @@ void Session::step_once(std::span<const race::CarInput> inputs, const Decider& d
             // Gran Turismo 4's steering (0x3F7EA8): the angles, the follower, the slip angle's offset and the compliance.
             sim::Extra& g = gx_[i];
             rules::wheel_steer(c, g.steer, g.tires, layouts_[i], tables_.steer);
+            // A blown wheel pulls to its side (the physics' steer is + to the left; wheels 0 and 2 are the left ones).
+            for (int w = 0; w < layouts_[i].count && w < 4; ++w)
+                if (blowout::active(c, w, tables_.wear))
+                    c.w[size_t(w)].steer = c.w[size_t(w)].steer + F((w & 1 ? -1.0f : 1.0f) * (w < 2 ? blowout::kPullFront : blowout::kPullRear));
         } else prologue::wheel_steer(c, prologue_cars_[i], *prologue_);
         if (gt4_rules_) rules::slip_phase(c, gx_[i], layouts_[i], tables_);
         else prologue::slip_ratios(c, prologue_cars_[i].tires, prologue_cars_[i].layout, *prologue_);
@@ -1173,6 +1178,7 @@ void Session::publish(size_t i) {
         o.slip_angle = c.t[size_t(w)].slip_angle.host(), o.slip_ratio = wheel.slip_ratio.host();
         o.slip_speed = wheel.rim_speed.host() - wheel.hub_vx.host();
         o.brake_heat = wheel.brake_heat.host();
+        o.blown = gt4_rules_ && !prologue_ && blowout::gone(c, int(w), tables_.wear);
         o.surface = x.kinds[w];
         o.material = x.materials[w];
         o.smoke = std::clamp(wheel.smoke_emit.host(), 0.0f, 1.0f);
