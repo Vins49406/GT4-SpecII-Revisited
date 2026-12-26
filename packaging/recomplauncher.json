@@ -3,6 +3,7 @@
   "format": 1,
   "name": "GT4 SpecII Revisited",
   "repo": "sxdot/GT4-SpecII-Revisited",
+  "handles_discord_presence": true,
   "inputs": [
     {
       "id": "game",
@@ -32,7 +33,8 @@
     ],
     "args": [
       "{input:game}"
-    ]
+    ],
+    "opens": "game"
   },
   "config": [
     {
@@ -491,5 +493,19 @@
       "help": "Pictures saved with F12.",
       "open": "screenshots"
     }
-  ]
+  ],
+  "system": {
+    "linux": {
+      "glibc": "2.35",
+      "minimum": {
+        "gpu": "3D needs a Vulkan driver, or on older GPUs OpenGL ES 3.0"
+      }
+    },
+    "macos": {
+      "version": "12",
+      "minimum": {
+        "os": "macOS 12 or later, Apple silicon"
+      }
+    }
+  }
 }
