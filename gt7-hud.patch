@@ -1,0 +1,166 @@
+--- a/src/gt4r/app/race_hud.cpp
++++ b/src/gt4r/app/race_hud.cpp
+@@ -20,6 +20,7 @@
+ 
+ #include <algorithm>
+ #include <cmath>
++#include <cstdlib>
+ #include <array>
+ #include <map>
+ #include <memory>
+@@ -112,6 +113,12 @@
+     src = {src.x * k[0], src.y * k[1], src.w * k[0], src.h * k[1]};
+ }
+ 
++// Ours: the GT7 layout, unless GT4R_CLASSIC_HUD asks for the game's own.
++static bool gt7_hud() {
++    static const bool on = std::getenv("GT4R_CLASSIC_HUD") == nullptr;
++    return on;
++}
++
+ struct RaceHud::Impl {
+     struct Picture {
+         SDL_Texture* texture = nullptr;
+@@ -347,6 +354,7 @@
+         return {};
+     }
+     void draw_chase_panel(const HudState& s);
++    void draw_gt7_panel(const HudState& s);
+     void draw_hybrid_panel(const HudState& s);
+     void draw_driver_panel(const HudState& s);
+     void draw_bars(const HudState& s, float x, float y);
+@@ -960,7 +968,14 @@
+     const DisplayPlace* p = cur->find(element::kMap);
+     if (!p || !map_texture || !s.show_map) return;
+     const float k = s.split ? 0.75f : 1.0f; // (0x39B714: the two-player halves')
+-    const DisplayRect at = race::place_rect(*p, float(map.image.width) * k, float(map.image.height) * k, true);
++    DisplayRect at = race::place_rect(*p, float(map.image.width) * k, float(map.image.height) * k, true);
++    // GT7's layout: the map at the bottom left.
++    std::optional<EdgeScope> map_edge;
++    if (gt7_hud() && !s.split) {
++        map_edge.emplace(1);
++        at.x = 14 - game_area::side();
++        at.y = 468 - at.h;
++    }
+     auto marker = [&](const Picture& pic, const HudState::Dot& d, u32 tint, float opacity) {
+         float mx, my;
+         map.map(d.x, d.z, mx, my);
+@@ -1400,6 +1415,105 @@
+     if (s.nitrous) draw_arc(x + 336 - 16, "nos_a0", "nos_a1", *s.nitrous, 0x800000F0u, 0x800000F0u);
+ }
+ 
++// A GT7-style meter cluster at the bottom middle (ours, not the disc's): an arched rev bar, the gear in the middle with the
++// suggested gear beside it, the speed on the right, the boost on the left, the pedals at the sides, fuel and nitrous below.
++void RaceHud::Impl::draw_gt7_panel(const HudState& s) {
++    const float o = s.opacity;
++    constexpr float C = 320, B = 464;
++    constexpr int kSegments = 44;
++    auto quad = [&](float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, u8 red, u8 green, u8 blue, float a) {
++        const SDL_Vertex p0 = vertex(x0, y0, red, green, blue, a), p1 = vertex(x1, y1, red, green, blue, a);
++        const SDL_Vertex p2 = vertex(x2, y2, red, green, blue, a), p3 = vertex(x3, y3, red, green, blue, a);
++        triangles({p0, p1, p2, p0, p2, p3});
++    };
++    constexpr u32 kWhite = 0x80F0F0F0u, kDim = 0x80909090u, kRed = 0x802828F0u, kAmber = 0x8020B0F0u; // (0xAABBGGRR)
++
++    // The backing plate.
++    quad(C - 118, B - 68, C + 118, B - 68, C + 146, B + 6, C - 146, B + 6, 0, 0, 0, o * 0.45f);
++
++    // The rev bar, arched: white, amber near the red line, red past it; blue flashes at the shift point.
++    const float dial = std::max(s.rev_dial, 1000.0f);
++    const float x_first = C - 130, width = 260, step = width / kSegments;
++    const auto arch = [&](float x) {
++        const float t = (x - C) / (width / 2);
++        return B - 88 + 14 * t * t;
++    };
++    const bool flash = s.shift_lamp && std::fmod(s.time, 0.12) < 0.06;
++    for (int i = 0; i < kSegments; ++i) {
++        const float x0 = x_first + step * float(i), x1 = x0 + step - 1.5f;
++        const float at_rpm = dial * float(i + 1) / kSegments;
++        const bool lit = s.rpm >= at_rpm;
++        const bool red = at_rpm > s.red_line, amber = !red && at_rpm > s.red_line * 0.85f;
++        u8 r8 = 240, g8 = 240, b8 = 240;
++        if (red) r8 = 240, g8 = 40, b8 = 40;
++        else if (amber) r8 = 240, g8 = 176, b8 = 32;
++        if (lit && flash) r8 = 60, g8 = 150, b8 = 255;
++        const float a = o * (lit ? 1.0f : red ? 0.35f : 0.18f);
++        quad(x0, arch(x0), x1, arch(x1), x1, arch(x1) + 9, x0, arch(x0) + 9, r8, g8, b8, a);
++    }
++    // The thousands over the bar.
++    const FontSpec small = font("hn_20R", 55);
++    for (int k = 1; float(k) * 1000 <= dial; ++k) {
++        const float x = x_first + width * float(k) * 1000 / dial;
++        draw_text(small, x, arch(x) - 8, kCentered | kMiddleOfLine, float(k) * 1000 > s.red_line ? kRed : kDim, o, std::to_string(k));
++    }
++
++    // The gear ('K' draws N in the meters' font), and the suggested gear to its left.
++    const char gear = s.gear < 0 ? 'R' : s.gear == 0 ? 'K' : s.stepless ? 'C' : char('0' + std::clamp(s.gear, 1, 9));
++    fill({C - 22, B - 62, 44, 54}, 255, 255, 255, o * (0.10f + 0.5f * s.gear_flash));
++    draw_text(font("GT4meter", 220, 1), C, B - 35, kCentered | kMiddleOfLine, kWhite, o * (s.clutch_closed ? 1.0f : 0.5f), std::string(1, gear));
++    draw_suggested_gear({C - 52, B - 58, 24, 26}, s);
++    if (s.clutch_shown) draw_clutch({C - 22, B - 5, 44, 3}, s);
++
++    // The speed on the right.
++    draw_text(font("GT4meter", 150, 1), C + 116, B - 40, kEndsAtPen | kMiddleOfLine, kWhite, o, speed_text(s));
++    draw_text(small, C + 116, B - 14, kEndsAtPen | kMiddleOfLine, kDim, o, mph ? "mph" : "km/h");
++
++    // The boost on the left (turbocharged cars), else the engine's revolutions.
++    char buf[24];
++    if (s.turbo) {
++        const float boost = std::max(0.0f, s.boost - 1.0f);
++        std::snprintf(buf, sizeof buf, "%.2f", boost);
++        draw_text(font("GT4meter", 80, 1), C - 62, B - 44, kEndsAtPen | kMiddleOfLine, kWhite, o, buf);
++        fill({C - 112, B - 30, 50, 3}, 90, 90, 90, o);
++        fill({C - 112, B - 30, 50 * std::min(boost / 1.4f, 1.0f), 3}, 90, 190, 255, o);
++        draw_text(small, C - 62, B - 17, kEndsAtPen | kMiddleOfLine, kDim, o, "BOOST");
++    } else {
++        std::snprintf(buf, sizeof buf, "%d", int(std::max(0.0f, s.rpm)));
++        draw_text(font("GT4meter", 80, 1), C - 62, B - 44, kEndsAtPen | kMiddleOfLine, kWhite, o, buf);
++        draw_text(small, C - 62, B - 22, kEndsAtPen | kMiddleOfLine, kDim, o, "rpm");
++    }
++
++    // The pedals: the brake at the left edge, the throttle at the right.
++    auto pedal = [&](float x, float v, u8 red, u8 green, u8 blue) {
++        const float top = B - 66, h = 64, part = std::clamp(v, 0.0f, 1.0f) * h;
++        fill({x, top, 7, h}, 80, 80, 80, o * 0.6f);
++        fill({x, top + h - part, 7, part}, red, green, blue, o);
++    };
++    pedal(C - 130, s.brake, 240, 40, 40);
++    pedal(C + 123, s.throttle, 70, 220, 120);
++
++    // The stability aid's, the brake's and the oil's signs.
++    static const char* kSigns[3] = {"TCS", "ABS", "OIL"};
++    for (int k = 0; k < 3; ++k) {
++        const bool on = s.signs[k] >= 2 && (s.signs[k] != 3 || std::fmod(s.time, 0.2) < 0.1);
++        const u32 color = on ? (k == 0 ? kAmber : kRed) : s.signs[k] == 1 ? kWhite : kDim;
++        draw_text(small, C - 112 + 26 * float(k), B - 1, kCentered | kMiddleOfLine, color, o * (s.signs[k] ? 1.0f : 0.45f), kSigns[k]);
++    }
++
++    // Fuel and nitrous left, under the speed.
++    auto level = [&](float y, const char* label, float v, u8 red, u8 green, u8 blue) {
++        draw_text(small, C + 36, y + 1.5f, kMiddleOfLine, kDim, o, label);
++        fill({C + 52, y, 30, 4}, 80, 80, 80, o);
++        fill({C + 52, y, 30 * std::clamp(v, 0.0f, 1.0f), 4}, red, green, blue, o);
++    };
++    if (s.fuel_on) level(B - 5, "F", s.fuel, s.fuel < 0.25f ? 240 : 230, s.fuel < 0.25f ? 40 : 230, s.fuel < 0.25f ? 40 : 230);
++    if (s.nitrous) level(B - 24, "N", *s.nitrous, 70, 150, 255);
++
++    // The tire diagram left of the cluster (a race that wears its tires).
++    draw_tires(s, {0, int(C) - 172, int(B), 40, 68, 2, 1});
++}
++
+ void RaceHud::draw(Ui& ui, const HudState& s) {
+     if (!ready()) return;
+     // (a display faded out still shows its own words: FINISH and the points after the player's finish)
+@@ -1568,8 +1682,11 @@
+     }
+     if (!s.tooltip.empty() && !s.replay) impl_->draw_tooltip(s.tooltip, s.opacity);
+     if (!s.show_meter) return;
+-    if (s.steering && !s.split) impl_->draw_steering(s);
++    if (s.steering && !s.split && !gt7_hud()) impl_->draw_steering(s); // (it would lie under the GT7 cluster)
++    // The GT7-style cluster in place of the chase and driver panels (GT4R_CLASSIC_HUD=1 keeps the game's own). The hybrid's
++    // panel, B-spec and the two-player halves keep theirs.
+     if (s.hybrid) impl_->draw_hybrid_panel(s);
++    else if (gt7_hud()) impl_->draw_gt7_panel(s);
+     else if (s.driver_view) impl_->draw_driver_panel(s);
+     else impl_->draw_chase_panel(s);
+ }
