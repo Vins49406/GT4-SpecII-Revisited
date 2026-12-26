@@ -1,5 +1,6 @@
 // Gran Turismo 4's routines in a session's step (rules_step.h).
 
+#include "gt4r/sim/blowout.h"
 #include "gt4r/sim/rules_step.h"
 
 #include "gt4r/sim/convert.h"
@@ -68,6 +69,9 @@ void prep_tires(ex::Car& c, Extra& x, const WheelLayout& l, const Tables& t, con
     // F +0x5BC (0x357700): the resistances against the weight's part along the ground's slope
     x.aids.road_load = -((c.rolling + c.drag) + (-(((c.ground_fwd.z * c.p.mass) * F::raw(0x411CCCCC)))));
     const bool wear = wear_grip(c, x.wear, x.tires, l, t.wear);
+    if (wear) // (wear_grip sets it anew each step: this does not pile up)
+        for (int i = 0; i < l.count && i < 4; ++i)
+            if (blowout::active(c, i, t.wear)) c.w[size_t(i)].wear_grip = c.w[size_t(i)].wear_grip * F(blowout::kGrip);
     peak_force(c, x.tires, l, wear, grip);
     slip_angles(c, l);
 }
@@ -81,6 +85,8 @@ std::array<s8, 4> single_race_class_grip(std::array<s8, 4> event) {
 void dynamics(ex::Car& c, Extra& x, const WheelLayout& l, const Tables& t, const std::array<F, 3>* grip) {
     brakes_and_clutch(c, x.drive, l);
     rolling_resistance(c, l, t.road);
+    for (int i = 0; i < l.count && i < 4; ++i)
+        if (blowout::active(c, i, t.wear)) c.rolling = c.rolling * F(1.0f + blowout::kDrag);
     tire_curves(c, x.tires, l);
     // A car a computer drives (control source 1 or 2, or a driver kind): its drive class's grip (the rule block's byte by
     // P +0x31) x 0.01 + 1 on each wheel's slip fade and friction circle.
