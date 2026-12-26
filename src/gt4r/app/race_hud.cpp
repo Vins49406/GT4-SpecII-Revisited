@@ -1074,39 +1074,56 @@ void RaceHud::Impl::draw_suggested_gear(const DisplayRect& box, const HudState& 
               std::string(1, s.stepless ? 'C' : char('0' + gear_shown[h])));
 }
 
-// The chase view's meters at the bottom right: the speed on its plate, the gear, the rev bar.
+// HUD mod: the chase view's meters at the bottom middle: a red rev bar, "speed | gear" and the unit,
+// with a small boost ring on a turbocharged car. Drawn with plain shapes, so no new pictures are needed.
 void RaceHud::Impl::draw_chase_panel(const HudState& s) {
     const PanelForm form = panel_form(s);
-    const int R = form.R, B = form.B;
-    const u8 right = form.right();
+    const float C = float(form.C), B = float(form.B);
     const float o = s.opacity;
-    // (a stacked half's panel: the projection moved 240 up, 0x39F698; its places here already 240 higher)
     std::optional<TextFrameScope> shifted;
     if (s.split == 1 && text_frame) {
         race::DisplayFrame f = *text_frame;
         f.shift_y = 240;
         shifted.emplace(f);
     }
-    std::optional<GroupScale> group(std::in_place, lower_shrink[1]);
-    draw_at(mph ? "remote_speed_mph" : "remote_speed_kmph", {0, R - 26, B - 44, 82, 26, right, 0}, kNeutral, o);
-    // The digits end where the widest number would.
-    const FontSpec meter = font("GT4meter", 100, 1);
-    const DisplayPlace speed{0, R - 59, B - 26, 0, 0, right, 1};
-    draw_text(meter, race::place_x(speed, true), float(speed.y), kEndsAtPen, kMeterBlue, o, speed_text(s));
-    if (s.clutch_shown) draw_clutch(race::place_rect({0, 320, B - 14, 38, 3, 2, 1}, 38, 3, true), s);
-    draw_gear(race::place_rect({0, R - 114, B - 44, 24, 26, right, 0}, 24, 26, true), s);
-    draw_suggested_gear(race::place_rect({0, R - 143, B - 45, 44, 32, right, 0}, 44, 32, true), s);
-    // The rev bar: the unlit bar in black at half strength, the lit part over it, and a red line
-    // over the part past the red line.
-    const DisplayPlace bar{0, R - 26, B, 160, 10, right, 1};
-    const Picture& pic = picture("rev_bar");
-    const DisplayRect at = race::place_rect(bar, pic.w, pic.h, true);
-    draw_picture(pic, at, 0x80000000u, o * 0.5f);
-    draw_picture(pic, at, 0x80FFFFFFu, o, race::rev_bar_fraction(s.rpm, s.red_line));
-    const float x0 = at.x + 0.70625f * at.w, x1 = at.x + at.w - 1, y0 = at.y - 3, y1 = at.y - 1, a = o * float(0x70) / 128.0f;
-    triangles({vertex(x0, y0, 0x99, 0, 0, a), vertex(x1, y0, 0x99, 0, 0, a), vertex(x1, y1, 0x99, 0, 0, a), vertex(x0, y0, 0x99, 0, 0, a),
-               vertex(x1, y1, 0x99, 0, 0, a), vertex(x0, y1, 0x99, 0, 0, a)});
-    group.reset();
+    // The dark plate (narrower at the top) and the two end brackets.
+    triangles({vertex(C - 82, B - 40, 0, 0, 0, o * 0.45f), vertex(C + 82, B - 40, 0, 0, 0, o * 0.45f), vertex(C + 100, B, 0, 0, 0, o * 0.45f),
+               vertex(C - 82, B - 40, 0, 0, 0, o * 0.45f), vertex(C + 100, B, 0, 0, 0, o * 0.45f), vertex(C - 100, B, 0, 0, 0, o * 0.45f)});
+    for (const float x : {C - 100.0f, C + 98.0f}) {
+        const float in = x < C ? x + 2 : x - 6;
+        fill({x, B - 46, 2, 46}, 0xD0, 0xD0, 0xD0, o);
+        for (const float y : {B - 46, B - 2}) fill({in, y, 6, 2}, 0xD0, 0xD0, 0xD0, o);
+    }
+    // The rev bar, arched: a dim track, lit red as far as the revs, white past the red line.
+    const float level = std::clamp(s.rpm / std::max(s.rev_dial, 1.0f), 0.0f, 1.0f);
+    const bool over = s.rpm >= s.red_line;
+    constexpr int kParts = 48;
+    std::vector<SDL_Vertex> bar;
+    for (int k = 0; k < kParts; ++k) {
+        const bool lit = float(k) / kParts < level;
+        const u8 red = lit ? (over ? 0xFF : 0xE0) : 0x50, other = lit ? (over ? 0xFF : 0x10) : 0x50;
+        auto at = [&](int i, float down) {
+            const float t = float(i) / kParts, mid = 2 * t - 1;
+            return vertex(C - 82 + 164 * t, B - 40 + 6 * mid * mid + down, red, other, other, o);
+        };
+        bar.insert(bar.end(), {at(k, 0), at(k + 1, 0), at(k + 1, 5), at(k, 0), at(k + 1, 5), at(k, 5)});
+    }
+    triangles(bar);
+    // Speed | gear.
+    const FontSpec big = font("GT4meter", 130, 1);
+    draw_text(big, C - 10, B - 14, kEndsAtPen, 0x80808080u, o, speed_text(s));
+    fill({C - 1, B - 31, 2, 20}, 0xA0, 0xA0, 0xA0, o);
+    const char gear = s.gear < 0 ? 'R' : s.gear == 0 ? 'K' : s.stepless ? 'C' : char('0' + std::clamp(s.gear, 1, 9));
+    draw_text(big, C + 26, B - 14, kCentered, 0x80808080u, o * (s.clutch_closed ? 1.0f : 0.5f), std::string(1, gear));
+    draw_at(mph ? "mph" : "kmph", {0, form.C, form.B - 2, 28, 9, 2, 1}, kNeutral, o);
+    if (s.clutch_shown) draw_clutch({C - 19, B - 50, 38, 3}, s);
+    draw_suggested_gear(race::place_rect({0, form.C, form.B - 70, 44, 32, 2, 1}, 44, 32, true), s);
+    // The game's own boost gauge, right of the panel.
+    if (s.turbo) {
+        const DialShape boost{.ox = 0, .oy = 0, .radius = 27, .tail = -0.5f, .tip = 0.85f, .base_width = 0.044f, .tip_width = 0.02752f};
+        draw_dial({C + 190, B - 50, 54, 54}, "boost", boost, s.boost, 0, 2.4f, 0, 216, 1e30f, needle_from[2], o);
+        needle_set = true;
+    }
     draw_small_parts(s, false);
 }
 
@@ -1215,7 +1232,7 @@ void RaceHud::Impl::draw_small_parts(const HudState& s, bool driver) {
     }
     if (!driver) draw_shift_lamp(s, false);
     // The sideways G meter: its base, and its point moved along it (none side by side).
-    if (!form.side && s.show_g_meter && !s.steering) {
+    if (driver && s.show_g_meter && !s.steering) { // (HUD mod: the chase view's speed stands there)
         const DisplayRect base = draw_at("g_meter_base", {0, C, B, 214, 24, 2, u8(driver ? 2 : 1)}, kNeutral, o);
         const Picture& pt = picture("g_meter_point");
         if (pt.texture && base.w > 0) {
