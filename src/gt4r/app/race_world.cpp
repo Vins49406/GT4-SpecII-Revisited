@@ -2106,6 +2106,16 @@ void RaceWorld::present(std::span<const race::CarState> cars, const audio::Sound
             if (m.leaf_ground) m.particles->emit_leaves(cars[c], road);
         for (size_t c = 0; c < cars.size() && c < car_visuals_.size(); ++c) {
             const race::CarVisual& v = *car_visuals_[c];
+            // Sparks under each blown wheel's rim (a point just under the road, in the body's frame).
+            const race::CarState& cs = cars[c];
+            std::vector<gt3r::render::Vec3> rim_points;
+            for (const race::WheelState& ws : cs.wheels) {
+                if (!ws.blown || !ws.on_ground) continue;
+                const float down = v.spec().tire_radius[0] + 0.02f;
+                const gt3r::render::Vec3 at{ws.center.x - cs.up.x * down, ws.center.y - cs.up.y * down, ws.center.z - cs.up.z * down};
+                rim_points.push_back(gt3r::render::inverse(v.body_matrix(cs)).transform_point(at));
+            }
+            if (!rim_points.empty()) m.particles->emit_sparks(cs, v.body_matrix(cs), rim_points, nullptr, road);
             if (v.spark_points().empty()) continue;
             render::Mat4 ground;
             const bool on_road = v.ground_matrix(cars[c], ground, 0);
