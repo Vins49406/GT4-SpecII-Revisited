@@ -1,31 +1,42 @@
-name: hud-apk
+name: hud-android
+
 on:
   push:
-    branches: ['**']
+    branches: [hud-mod]
   workflow_dispatch:
+
 jobs:
-  apk:
+  android:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+
+      # Ambil engine langsung (menghindari error submodule)
+      - name: Ambil engine
+        run: |
+          rm -rf engine/gt3r
+          git clone https://github.com/matt-pulsipher/GT3-revisited.git engine/gt3r
+          git -C engine/gt3r checkout 0f3e74322cd36f479aa79e17a27d02a9a91dbdc8
+          git -C engine/gt3r submodule update --init --recursive
+
       - uses: actions/setup-java@v4
         with:
           distribution: zulu
           java-version: 21
-      - name: Apply GT7 HUD
-        run: git apply --verbose gt7-hud.patch
-      - name: Install NDK and CMake
+
+      - name: Pasang NDK dan CMake
         run: |
           yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
-      - name: Fetch SDL
+
+      - name: Ambil SDL
         run: bash android/fetch-sdl.sh
+
       - name: Build APK
         working-directory: android
         run: bash gradlew --no-daemon assembleDebug -Pabis=arm64-v8a
+
       - uses: actions/upload-artifact@v4
         with:
-          name: gt4r-gt7-hud
+          name: gt4-hud-apk
           path: android/app/build/outputs/apk/debug/*.apk
           
