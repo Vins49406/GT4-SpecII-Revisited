@@ -232,6 +232,16 @@ struct RaceWorld::Impl {
     // The sun's and the glows' ray tests' histories (OcclusionHistory), one per view (by its View3D).
     std::unordered_map<const render::View3D*, gt3r::race::OcclusionHistory> occlusion;
     gt3r::race::TyreSmoke smoke;
+    // Blowouts (mod): which wheels were blown last step, the air still puffing, and the rubber in the air.
+    struct Chip { size_t car; float x, y, z, vx, vy, vz, angle, spin, size, ground, life; };
+    std::vector<Chip> chips;
+    std::vector<unsigned> blown_before;
+    std::vector<std::array<float, 4>> puff;
+    u32 chip_seed = 1;
+    float chip_random() { // 0 .. 1
+        chip_seed = chip_seed * 1664525u + 1013904223u;
+        return float(chip_seed >> 16) / 65535.0f;
+    }
     gt3r::race::VolumetricSpray vol_spray;
     // A mod course's weather (the shared engine's race/weather.h): what its [weather] asks for at the player's level
     // ([video] weather_effects), the lightning's schedule from the course's label, the rain's streaks, the sounds made for it.
@@ -2106,22 +2116,53 @@ void RaceWorld::present(std::span<const race::CarState> cars, const audio::Sound
             if (m.leaf_ground) m.particles->emit_leaves(cars[c], road);
         for (size_t c = 0; c < cars.size() && c < car_visuals_.size(); ++c) {
             const race::CarVisual& v = *car_visuals_[c];
-            // Sparks under each blown wheel's rim (a point just under the road, in the body's frame).
+            // Sparks where each bare rim meets the road.
             const race::CarState& cs = cars[c];
-            std::vector<gt3r::render::Vec3> rim_points;
-            for (const race::WheelState& ws : cs.wheels) {
+            for (size_t w = 0; w < cs.wheels.size(); ++w) {
+                const race::WheelState& ws = cs.wheels[w];
                 if (!ws.blown || !ws.on_ground) continue;
-                const float down = v.spec().tire_radius[0] + 0.02f;
-                const gt3r::render::Vec3 at{ws.center.x - cs.up.x * down, ws.center.y - cs.up.y * down, ws.center.z - cs.up.z * down};
-                rim_points.push_back(gt3r::render::inverse(v.body_matrix(cs)).transform_point(at));
+                const float down = v.spec().tire_radius[w / 2];
+                m.particles->emit_rim_sparks(cs, {ws.center.x - cs.up.x * down, ws.center.y - cs.up.y * down, ws.center.z - cs.up.z * down}, road);
             }
-            if (!rim_points.empty()) m.particles->emit_sparks(cs, v.body_matrix(cs), rim_points, nullptr, road);
             if (v.spark_points().empty()) continue;
             render::Mat4 ground;
             const bool on_road = v.ground_matrix(cars[c], ground, 0);
             m.particles->emit_sparks(cars[c], v.body_matrix(cars[c]), v.spark_points(), on_road ? &ground : nullptr, road);
         }
         m.particles->update();
+    }
+    { // Blowouts: the bang, the puff and the rubber, once, on the step a wheel goes.
+        const float dt = setup_.rate.length();
+        const bool first = m.blown_before.size() != cars.size();
+        if (first) m.blown_before.assign(cars.size(), 0), m.puff.assign(cars.size(), {}), m.chips.clear();
+        for (size_t c = 0; c < cars.size(); ++c) {
+            unsigned now = 0;
+            for (size_t w = 0; w < 4 && w < cars[c].wheels.size(); ++w) {
+                const race::WheelState& ws = cars[c].wheels[w];
+                m.puff[c][w] = std::max(0.0f, m.puff[c][w] - dt);
+                if (!ws.blown) continue;
+                now |= 1u << w;
+                if (first || (m.blown_before[c] & (1u << w)) || c >= car_visuals_.size()) continue;
+                m.puff[c][w] = 0.6f;
+                const float dx = cars[c].position.x - cars[0].position.x, dz = cars[c].position.z - cars[0].position.z;
+                if (m.sound) m.sound->tire_bang(1.0f / (1.0f + std::sqrt(dx * dx + dz * dz) / 15.0f));
+                const float radius = car_visuals_[c]->spec().tire_radius[w / 2];
+                for (int k = 0; k < 18 && m.chips.size() < 144; ++k)
+                    m.chips.push_back({c, ws.center.x, ws.center.y, ws.center.z,
+                                       cars[c].velocity.x * 0.6f + (m.chip_random() - 0.5f) * 7,
+                                       1.5f + m.chip_random() * 3,
+                                       cars[c].velocity.z * 0.6f + (m.chip_random() - 0.5f) * 7,
+                                       m.chip_random() * 6, (m.chip_random() - 0.5f) * 20,
+                                       0.04f + m.chip_random() * 0.09f, ws.center.y - radius, 2.0f + m.chip_random() * 2});
+            }
+            m.blown_before[c] = now;
+        }
+        for (auto& k : m.chips) {
+            k.life -= dt, k.vy -= 9.81f * dt;
+            k.x += k.vx * dt, k.y += k.vy * dt, k.z += k.vz * dt, k.angle += k.spin * dt;
+            if (k.y <= k.ground + 0.01f) k.y = k.ground + 0.01f, k.vy = 0, k.vx *= 0.85f, k.vz *= 0.85f, k.spin *= 0.8f;
+        }
+        std::erase_if(m.chips, [](const auto& k) { return k.life <= 0; });
     }
     if (!m.smoke.loaded()) return;
     bool want_vol_spray = false;
@@ -2169,6 +2210,7 @@ void RaceWorld::present(std::span<const race::CarState> cars, const audio::Sound
                 amount = std::max(0.0f, ws.slip - 0.6f) * 1.25f;
                 if (surface != 0) amount = std::max(amount, std::min(0.25f, speed / 120.0f) * (w >= 2 ? 1.0f : 0.5f));
             }
+            if (c < m.puff.size() && m.puff[c][size_t(w)] > 0) amount = 1.0f; // the tire's air
             // With the volumetric spray, the puffs only where the ground throws no spray (the course's smoke kinds).
             if (!(want_vol_spray && m.vol_spray.throws_spray(surface)))
                 m.smoke.emit(contact, surface, amount, light, (w & 1) != 0);
@@ -2626,6 +2668,13 @@ RaceWorld::Scene RaceWorld::collect(std::span<const race::CarState> cars, const 
     // The sparks and the leaves: the one-player view and the photos, not a split screen's halves (0x33EAB8).
     if (!split && m.particles)
         m.particles->add_items(m.items, pose.view, effects_blend_, lens_.has_value(), env, race::engine_multiplies_picture() ? course_->color_scale() : 1.0f);
+    for (const auto& k : m.chips) {
+        if (k.car >= car_visuals_.size() || !car_visuals_[k.car]->chip_model()) continue;
+        m.items.push_back({car_visuals_[k.car]->chip_model(),
+                           render::translate({k.x, k.y, k.z}) * render::rotate_y(k.angle) * render::rotate_x(k.y > k.ground + 0.02f ? k.angle : 0.0f) *
+                               render::scale({k.size, k.size, k.size}),
+                           0});
+    }
     if (m.smoke.loaded()) {
         // The puffs after everything else of the scene, facing the camera.
         gt3r::race::TyreSmoke::View sv;
