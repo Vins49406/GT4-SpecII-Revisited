@@ -46,6 +46,8 @@ public:
     // (its y axis and origin; null: the road's own), then `update` once for all cars.
     void emit_sparks(const CarState& car, const gt3r::render::Mat4& body, std::span<const gt3r::render::Vec3> points,
                      const gt3r::render::Mat4* ground, const course::Runway& road);
+    // Sparks of a bare rim on the road (mod): from 40 km/h, short lived so they stay by the wheel.
+    void emit_rim_sparks(const CarState& car, const gt3r::render::Vec3& contact, const course::Runway& road);
     void emit_leaves(const CarState& car, const course::Runway& road);
     void update();
 

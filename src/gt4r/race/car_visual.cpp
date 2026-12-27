@@ -569,6 +569,45 @@ gt3r::race::HoodCameraProfile hood_camera_profile(const scene::Model& body, floa
     return gt3r::race::make_hood_camera_profile(nearest, wheelbase);
 }
 
+// A whole mesh as one untextured, lit, two-sided primitive (blowout parts).
+void add_plain(scene::Mesh& mesh) {
+    scene::Primitive p;
+    p.index_count = u32(mesh.indices.size());
+    p.flags = scene::kDoubleSided;
+    p.material.valid = true;
+    for (int i = 0; i < 3; ++i) p.material.ambient[i] = 0.45f, p.material.diffuse[i] = 0.7f;
+    mesh.primitives.push_back(p);
+}
+
+// The rim's drum, seen once the tire is gone: a barrel with a lip at each side, axle along x, in rim radii.
+scene::Model rim_drum(float half, int lod) {
+    scene::Model m;
+    scene::Mesh mesh;
+    mesh.lod = lod;
+    constexpr int kSides = 28;
+    // Rings of the profile: x, radius, shade.
+    const float ring[6][3] = {{-half, 1.02f, 150}, {-half + 0.06f, 0.92f, 90}, {-0.1f, 0.82f, 55},
+                              {0.1f, 0.82f, 55},   {half - 0.06f, 0.92f, 90},  {half, 1.02f, 165}};
+    for (const auto& g : ring)
+        for (int i = 0; i <= kSides; ++i) {
+            const float a = 6.2831853f * float(i) / kSides;
+            scene::Vertex v;
+            v.pos[0] = g[0], v.pos[1] = g[1] * std::cos(a), v.pos[2] = g[1] * std::sin(a);
+            v.normal[1] = std::cos(a), v.normal[2] = std::sin(a);
+            const u32 s = u32(g[2]);
+            v.color = 0xFF000000u | (s << 16) | (s << 8) | s;
+            mesh.vertices.push_back(v);
+        }
+    for (u32 k = 0; k < 5; ++k)
+        for (u32 i = 0; i < kSides; ++i) {
+            const u32 a = k * (kSides + 1) + i, b = a + kSides + 1;
+            for (u32 n : {a, b, a + 1, a + 1, b, b + 1}) mesh.indices.push_back(n);
+        }
+    add_plain(mesh);
+    m.meshes.push_back(std::move(mesh));
+    return m;
+}
+
 CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const CarSpec& spec, const Options& opt, const std::string& name)
     : spec_(spec), ctx_(&ctx) {
     const LiveryScope livery(opt.livery.get());
@@ -1147,6 +1186,8 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
                     gt3r::course::append_model(both, std::move(wheel));
                 }
                 if (!turning && !bare.meshes.empty()) {
+                    const float half = std::clamp(0.42f * spec.tire_width[axle] / spec.rim_radius[axle], 0.3f, 0.9f);
+                    for (int lod = 0; lod < kWheelLevels; ++lod) gt3r::course::append_model(bare, rim_drum(half, lod));
                     scale_wheel_normals(bare, spec.rim_radius[axle]);
                     to_gpu(rims_[w], std::move(bare));
                 }
@@ -1156,6 +1197,26 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
                 if (any) to_gpu(wheels_[w][size_t(turning)], std::move(both));
             }
         }
+    }
+    {
+        // A ragged scrap of rubber, unit size.
+        scene::Model chip;
+        chip.name = name + "/chip";
+        scene::Mesh mesh;
+        const float p[4][3] = {{-1, 0, -0.5f}, {0.9f, 0.1f, -0.2f}, {-0.1f, 0.05f, 0.8f}, {0.1f, 0.35f, 0}};
+        const int t[4][3] = {{0, 1, 2}, {0, 3, 1}, {1, 3, 2}, {2, 3, 0}};
+        for (const auto& f : t)
+            for (int i : f) {
+                scene::Vertex vx;
+                vx.pos[0] = p[i][0], vx.pos[1] = p[i][1], vx.pos[2] = p[i][2];
+                vx.normal[1] = 1;
+                vx.color = 0xFF202020u;
+                mesh.indices.push_back(u32(mesh.vertices.size()));
+                mesh.vertices.push_back(vx);
+            }
+        add_plain(mesh);
+        chip.meshes.push_back(std::move(mesh));
+        to_gpu(chip_, std::move(chip));
     }
     // Showroom wheels (ours): the nearest level's tire and wheel from the showroom model, in the same units and place.
     if ((fitted_rim || !wheel_set.empty()) && car::CarFile::is_car(opt.showroom_car)) try {

@@ -103,6 +103,22 @@ void RaceParticles::clear() {
     last_view_.reset();
 }
 
+void RaceParticles::emit_rim_sparks(const CarState& car, const RVec& contact, const course::Runway& road) {
+    const RVec v = host(car.velocity);
+    const float least = 40.0f / 3.6f;
+    if (render::dot(v, v) < least * least) return;
+    const std::optional<RoadPoint> under = road_point(road, contact.x, contact.z, contact.y + 1.0f);
+    if (!under || !sparks_on(under->material, prologue_)) return;
+    const ex::SparkRules saved = particles_.rules();
+    ex::SparkRules r = saved;
+    r.speed_min = F(0.6f), r.speed_max = F(0.95f);
+    r.life_min = F(0.08f), r.life_max = F(0.25f);
+    particles_.set_rules(r);
+    particles_.burst(exact({contact.x, plane_height(under->normal, under->d, contact.x, contact.z) + r.lift.host(), contact.z}), exact(v),
+                     exact(under->normal), F(under->d), 3, random_);
+    particles_.set_rules(saved);
+}
+
 void RaceParticles::emit_sparks(const CarState& car, const Mat4& body, std::span<const RVec> points, const Mat4* ground, const course::Runway& road) {
     if (points.empty()) return;
     const ex::SparkRules& r = particles_.rules();
