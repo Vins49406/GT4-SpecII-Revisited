@@ -151,6 +151,16 @@ public:
     // A pit stop's sound (0x393428: the effect at the master's level, both sides): "jackdown" as the tires are on
     // (the stop's bit 0x200, taken by the pit scene), "wheelgun", "dropnut", "droptire", "jackup" by the crew's
     // motions (their channels "wheel_gun", "wheel_nut", "tire_sound2", "jack_up"), "oiltank" as the crew's fifth changes motion.
+    // A tire blowing out (mod): our own sample, PS ADPCM at 22.05 kHz; gain 0 .. 1.
+    void tire_bang(float gain) {
+        static const auto data = std::make_shared<const gt3r::Bytes>(gt3r::Bytes{
+#include "gt4r/audio/tire_bang.inc"
+        });
+        gt3r::VoiceParams p;
+        p.data = data, p.pitch = 0x800;
+        p.vol_l = p.vol_r = gt3r::s16(0x3FFF * (gain < 0 ? 0.0f : gain > 1 ? 1.0f : gain));
+        mixer_.key_on(p);
+    }
     void pit_effect(const char* name) { play_effect(name, master()); }
     // The hose's sound (0x3934A0 effect 70, both sides at the master's level): held from the step a hose of the pits
     // begins to run until none does (0x393528).
