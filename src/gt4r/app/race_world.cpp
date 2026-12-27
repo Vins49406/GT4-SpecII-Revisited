@@ -2118,7 +2118,7 @@ void RaceWorld::present(std::span<const race::CarState> cars, const audio::Sound
             const race::CarVisual& v = *car_visuals_[c];
             // Sparks where each bare rim meets the road.
             const race::CarState& cs = cars[c];
-            for (size_t w = 0; w < cs.wheels.size(); ++w) {
+            for (size_t w = 0; w < 4; ++w) {
                 const race::WheelState& ws = cs.wheels[w];
                 if (!ws.blown || !ws.on_ground) continue;
                 const float down = v.spec().tire_radius[w / 2];
@@ -2137,7 +2137,7 @@ void RaceWorld::present(std::span<const race::CarState> cars, const audio::Sound
         if (first) m.blown_before.assign(cars.size(), 0), m.puff.assign(cars.size(), {}), m.chips.clear();
         for (size_t c = 0; c < cars.size(); ++c) {
             unsigned now = 0;
-            for (size_t w = 0; w < 4 && w < cars[c].wheels.size(); ++w) {
+            for (size_t w = 0; w < 4; ++w) {
                 const race::WheelState& ws = cars[c].wheels[w];
                 m.puff[c][w] = std::max(0.0f, m.puff[c][w] - dt);
                 if (!ws.blown) continue;
