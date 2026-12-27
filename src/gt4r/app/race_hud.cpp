@@ -24,6 +24,8 @@
 #include <map>
 #include <memory>
 
+#include "gt7_atlas.inc" // (HUD mod)
+
 namespace gt4r {
 
 namespace {
@@ -82,6 +84,170 @@ struct TouchShiftScope { // (the moves are the race display's only: the pages dr
     TouchShiftScope(float right, float left) { race::set_touch_shift(right, left); }
     ~TouchShiftScope() { race::set_touch_shift(0, 0); }
 };
+
+// ===== HUD mod: the video's display, drawn with triangles and pictures (GT7 HUD pictures: gt7_atlas.inc). Canvas 640 x 480, `side` extra at each side. =====
+struct ModData {
+    float speed = 0, rpm = 0, rev_dial = 8000, red_line = 7000, fuel = 1, brake = 0, throttle = 0, boost = 0, km = 0.1f;
+    int gear = 1, place = 1, lap = 1, laps = 0;
+    bool mph = false, turbo = true, handbrake = false, oil = false, flash = false, clutch_closed = true;
+    int aid = 0; // TCS / ASM: 0 off, 1 on, 3 working
+    bool show_position = true, show_lap = true, show_time = true, show_meter = true;
+    long long lap_ms = 0, last_ms = -1;
+    unsigned tire[4] = {0x808080, 0x808080, 0x808080, 0x808080}; // 0xBBGGRR
+    float side = 106.667f, opacity = 1;
+};
+
+template <class Tri> struct ModPen {
+    Tri& tri;
+    float o;
+    void quad(float ax, float ay, float bx, float by, float cx, float cy, float dx, float dy, unsigned rgb, float a) {
+        tri(ax, ay, bx, by, cx, cy, rgb, a * o);
+        tri(ax, ay, cx, cy, dx, dy, rgb, a * o);
+    }
+    void box(float x, float y, float w, float h, unsigned rgb, float a = 1) { quad(x, y, x + w, y, x + w, y + h, x, y + h, rgb, a); }
+    void line(float x0, float y0, float x1, float y1, float t, unsigned rgb, float a = 1) {
+        const float dx = x1 - x0, dy = y1 - y0, n = std::sqrt(dx * dx + dy * dy);
+        if (n <= 0) return;
+        const float ux = dx / n * t / 2, uy = dy / n * t / 2;
+        quad(x0 - ux - uy, y0 - uy + ux, x1 + ux - uy, y1 + uy + ux, x1 + ux + uy, y1 + uy - ux, x0 - ux + uy, y0 - uy - ux, rgb, a);
+    }
+    // An arc (or, with r0 = 0, a disc); angles in degrees, clockwise from the right.
+    void ring(float cx, float cy, float r0, float r1, float from, float to, unsigned rgb, float a = 1) {
+        const int n = 28;
+        for (int k = 0; k < n; ++k) {
+            const float p = (from + (to - from) * k / n) * 0.0174533f, q = (from + (to - from) * (k + 1) / n) * 0.0174533f;
+            quad(cx + std::cos(p) * r0, cy + std::sin(p) * r0, cx + std::cos(p) * r1, cy + std::sin(p) * r1,
+                 cx + std::cos(q) * r1, cy + std::sin(q) * r1, cx + std::cos(q) * r0, cy + std::sin(q) * r0, rgb, a);
+        }
+    }
+    // A picture of the atlas in the rectangle; `part`: only so much of it from the left.
+    template <class Spr> static void image(Spr& spr, int id, float x, float y, float w, float h, unsigned rgb, float a, float part = 1) {
+        const Gt7Sprite& p = kGt7Sprites[id];
+        spr(x, y, w * part, h, p.x, p.y, p.w * part, float(p.h), rgb, a);
+    }
+    // Letters `h` high (the digits' height). Digits keep one width each. align: 0 left, 1 centered, 2 right.
+    template <class Spr> void text(Spr& spr, int face, const std::string& s, float x, float y, float h, float gap, int align, unsigned rgb = 0xFFFFFF, float a = 1) {
+        const float k = h * 1.3f / kGt7Sprites[gt7_glyph(face, '1')].h;
+        const float digit = kGt7Sprites[gt7_glyph(face, '0')].w * k;
+        auto advance = [&](char c) {
+            const int id = gt7_glyph(face, c);
+            if (id < 0) return digit * 0.5f;
+            return c >= '0' && c <= '9' ? digit : kGt7Sprites[id].w * k;
+        };
+        float sum = -gap;
+        for (char c : s) sum += advance(c) + gap;
+        x -= sum * align / 2;
+        for (char c : s) {
+            const int id = gt7_glyph(face, c);
+            if (id >= 0) {
+                const float w = kGt7Sprites[id].w * k;
+                image(spr, id, x + (advance(c) - w) / 2, y, w, h * 1.3f, rgb, a * o);
+            }
+            x += advance(c) + gap;
+        }
+    }
+};
+
+inline std::string mod_time(long long ms) {
+    if (ms < 0) return "-:--.---";
+    char b[32];
+    std::snprintf(b, sizeof b, "%lld:%02lld.%03lld", ms / 60000, ms / 1000 % 60, ms % 1000);
+    return b;
+}
+
+// The top: place and laps at the left, the time in a box under the middle, the last lap under the map at the right.
+template <class Tri, class Spr> void mod_top(const ModData& d, Tri&& tri, Spr&& spr) {
+    ModPen<Tri> g{tri, d.opacity};
+    const float L = -d.side, R = 640 + d.side;
+    if (d.show_position) {
+        g.box(L + 29, 12, 36, 36, 0x000000, 0.9f);
+        g.text(spr, 1, std::to_string(d.place), L + 47, 18, 23, 1, 1);
+        g.text(spr, 1, "POSITION", L + 71, 14, 8, 0.3f, 0);
+        g.text(spr, 1, "/1", L + 71, 26, 12, 0.5f, 0);
+    }
+    if (d.show_lap) {
+        g.text(spr, 1, "LAP", L + 166, 14, 8, 0.3f, 0);
+        g.text(spr, 1, d.laps > 0 ? std::to_string(d.lap) + "/" + std::to_string(d.laps) : std::to_string(d.lap), L + 167, 26, 12, 0.5f, 0);
+    }
+    if (d.show_time) {
+        g.box(260, 66, 120, 22, 0x202020, 0.6f);
+        g.text(spr, 0, mod_time(d.lap_ms < 0 ? 0 : d.lap_ms), 320, 72, 10, 1.6f, 1);
+        g.box(R - 123, 141, 11, 11, 0xFFFFFF);
+        g.text(spr, 1, "1", R - 117.5f, 143, 7, 0, 1, 0x202020);
+        g.box(R - 105, 140, 80, 13, 0x202020, 0.45f);
+        g.text(spr, 0, mod_time(d.last_ms), R - 29, 143, 7, 1, 2);
+    }
+}
+
+// The bottom: tyres, fuel, lamps, "[ speed | gear ]" under the arched rev bar, lamps and the turbo gauge.
+template <class Tri, class Spr> void mod_bottom(const ModData& d, Tri&& tri, Spr&& spr) {
+    ModPen<Tri> g{tri, d.opacity};
+    constexpr unsigned kWhite = 0xFFFFFF, kGray = 0x9A9A9A, kDim = 0x303030, kRed = 0xF01818;
+    const float o = d.opacity;
+    auto pic = [&](int id, float x, float y, float w, float h, unsigned rgb = 0xFFFFFF, float a = 1) { ModPen<Tri>::image(spr, id, x, y, w, h, rgb, a * o); };
+    auto middle = [&](int id, float cx, float cy, unsigned rgb = 0xFFFFFF, float a = 1) {
+        const float w = kGt7Sprites[id].w / 3.0f, h = kGt7Sprites[id].h / 3.0f;
+        pic(id, cx - w / 2, cy - h / 2, w, h, rgb, a);
+    };
+    pic(G_plate, 220, 431, 200, 49, kWhite, 0.55f);
+    pic(G_brL, 31, 424, 11, 39);
+    for (int k = 0; k < 4; ++k) {
+        const unsigned c = d.tire[k], rgb = (c & 0xFF) << 16 | (c & 0xFF00) | (c >> 16 & 0xFF);
+        const float x = k % 2 ? 89.0f : 54.0f, y = k < 2 ? 423.0f : 445.0f;
+        g.box(x + 1, y + 1, 6, 16, rgb, 0.7f);
+        pic(G_tyre, x, y, 8, 18, kWhite, 0.6f);
+    }
+    g.text(spr, 1, "RS", 75, 413, 6, 0.3f, 1);
+    g.text(spr, 1, "RS", 75, 465, 6, 0.3f, 1);
+    // Fuel: the gauge's face, what is left as an arc inside it, the odometer under it.
+    pic(G_fuel, 103, 427, 53, 53.0f * kGt7Sprites[G_fuel].h / kGt7Sprites[G_fuel].w);
+    g.ring(129.5f, 448, 12.5f, 14, 180, 180 + 180 * std::clamp(d.fuel, 0.0f, 1.0f), kWhite, 0.9f);
+    middle(G_pump, 129.5f, 444);
+    char odo[16];
+    std::snprintf(odo, sizeof odo, "%08.1f", d.km);
+    g.text(spr, 1, odo, 129, 456, 6, 0.2f, 1);
+    auto lamp = [&](float x, float y, int icon, bool on, unsigned color) {
+        g.ring(x, y, 0, 8, 0, 360, on ? color : kDim, on ? 1.0f : 0.7f);
+        middle(icon, x, y, on ? 0x000000 : 0x909090);
+    };
+    lamp(167, 434, G_abrake, false, kWhite);
+    // TCS / ASM: dim when off, white when on, blinking yellow while it works.
+    const bool aid_on = d.aid == 1 || d.aid == 2 || (d.aid == 3 && d.flash);
+    const unsigned aid_color = d.aid == 3 ? 0xFFC020 : kWhite;
+    lamp(167, 453, G_tcs, aid_on, aid_color);
+    lamp(187, 434, G_abs, false, kWhite); // (the game gives no ABS signal)
+    lamp(187, 453, G_asteer, false, kWhite);
+    middle(G_brake, 209, 444, d.handbrake ? kRed : kWhite);
+    // The middle brackets with the brake's and the throttle's bars.
+    pic(G_brR, 219, 424, 11, 39);
+    pic(G_brL, 418, 424, 11, 39);
+    const float brake = std::clamp(d.brake, 0.0f, 1.0f), gas = std::clamp(d.throttle, 0.0f, 1.0f);
+    g.box(221, 462 - 37 * brake, 5, 37 * brake, kRed);
+    g.box(422, 462 - std::max(2.0f, 37 * gas), 5, std::max(2.0f, 37 * gas), kWhite);
+    // The rev bar: GT7's arched line, gray, then red as far as the revs.
+    const float level = std::clamp(d.rpm / std::max(d.rev_dial, 1.0f), 0.0f, 1.0f);
+    const float high = 170.0f * kGt7Sprites[G_rev].h / kGt7Sprites[G_rev].w;
+    pic(G_rev, 235, 428, 170, high, 0x707070, 0.8f);
+    ModPen<Tri>::image(spr, G_rev, 235, 428, 170, high, d.rpm >= d.red_line ? 0xFF7070 : kRed, o, level);
+    g.text(spr, 0, std::to_string(int(d.speed + 0.5f)), 312, 440, 11, 1.2f, 2);
+    g.text(spr, 1, d.mph ? "mph" : "km/h", 312, 455, 5.5f, 0.2f, 2);
+    g.line(320, 436, 320, 463, 1, kGray);
+    const std::string gear = d.gear < 0 ? "R" : d.gear == 0 ? "N" : std::to_string(d.gear);
+    g.text(spr, 0, gear, 350, 439, 17, 0, 1, kWhite, d.clutch_closed ? 1.0f : 0.5f);
+    middle(G_throttle, 438, 444);
+    lamp(457, 434, G_light, false, kWhite);
+    lamp(457, 453, G_tcs, aid_on, aid_color);
+    lamp(477, 434, G_wheel, true, kWhite);
+    lamp(477, 453, G_warn, d.oil, kRed);
+    // The turbo gauge's face and its needle: -1 .. 2 (x100 kPa) clockwise from the bottom.
+    if (d.turbo) {
+        pic(G_turbo, 516, 417, 48, 48.0f * kGt7Sprites[G_turbo].h / kGt7Sprites[G_turbo].w);
+        const float cx = 539.5f, cy = 442.0f;
+        const float ang = (90 + 270 * std::clamp(d.boost / 3.0f, 0.0f, 1.0f)) * 0.0174533f;
+        g.line(cx + std::cos(ang) * 7, cy + std::sin(ang) * 7, cx + std::cos(ang) * 14.5f, cy + std::sin(ang) * 14.5f, 2, kWhite);
+    }
+}
+// ===== end of the HUD mod's shapes =====
 
 // A text color: the GS color's RGB as it is, its alpha with 0x80 as opaque.
 Rgba8 text_color(u32 c, float opacity) {
@@ -349,6 +515,8 @@ struct RaceHud::Impl {
     void draw_chase_panel(const HudState& s);
     void draw_hybrid_panel(const HudState& s);
     void draw_driver_panel(const HudState& s);
+    void draw_mod(const HudState& s, bool bottom); // (HUD mod)
+    SDL_Texture* mod_atlas = nullptr;
     void draw_bars(const HudState& s, float x, float y);
     void draw_suggested_gear(const DisplayRect& box, const HudState& s);
     // A round meter's shape (RaceRoundMeterBase): the pivot's offset from the rectangle's middle, the radius, the needle's
@@ -475,6 +643,7 @@ RaceHud::~RaceHud() {
     for (auto& [key, t] : impl_->atlases)
         if (t) SDL_DestroyTexture(t);
     if (impl_->map_texture) SDL_DestroyTexture(impl_->map_texture);
+    if (impl_->mod_atlas) SDL_DestroyTexture(impl_->mod_atlas);
     if (impl_->course_logo.texture) SDL_DestroyTexture(impl_->course_logo.texture);
     if (impl_->monitor_picture.texture) SDL_DestroyTexture(impl_->monitor_picture.texture);
     for (auto& [key, t] : impl_->movie_textures)
@@ -914,7 +1083,7 @@ void RaceHud::Impl::draw_top(const HudState& s) {
         shifted.emplace(f);
     }
     const float sx = s.split == 2 ? 203.0f - race::anchor_push(game_area::side()) : 320.0f;
-    const float sy = s.split == 1 ? 430.0f - 240 : s.split == 2 ? 380.0f : s.driver_view ? 348.0f : 430.0f;
+    const float sy = s.split == 1 ? 430.0f - 240 : s.split == 2 ? 380.0f : !s.split && !s.bspec && !s.replay && !s.license ? 400.0f : s.driver_view ? 348.0f : 430.0f;
     const int h = s.half & 1;
     const float dt = since(s.time, wrong_way_time[h]);
     race::Blinker& wb = wrong_way_blinkers[h];
@@ -952,6 +1121,65 @@ void RaceHud::Impl::draw_words(const HudState& s) {
         const DisplayPlace* line = cur->find(element::kPointsLine);
         draw_text(font("hb_24", 100, 1), title ? race::place_x(*title, true) : 320, title ? float(title->y) : 264, kCentered, kTextGray, o * s.points_opacity, s.points_title);
         draw_text(font("hb_24", 130, 1), line ? race::place_x(*line, true) : 320, line ? float(line->y) : 304, kCentered, 0x800086E6u, o * s.points_opacity, s.points_line);
+    }
+}
+
+// HUD mod: the game's state for the mod's shapes, and the course map small at the top right.
+void RaceHud::Impl::draw_mod(const HudState& s, bool bottom) {
+    ModData d;
+    d.speed = std::fabs(s.speed) * (mph ? 2.2369363f : 3.6f), d.mph = mph;
+    d.rpm = s.rpm, d.rev_dial = s.rev_dial, d.red_line = s.red_line, d.fuel = s.fuel, d.brake = s.brake, d.throttle = s.throttle;
+    d.boost = s.boost, d.turbo = s.turbo, d.km = float(s.odometer_m ? double(*s.odometer_m) : double(s.trip_m)) / 1000.0f;
+    d.gear = s.gear, d.place = s.place, d.lap = s.lap, d.laps = s.laps, d.clutch_closed = s.clutch_closed;
+    d.aid = s.signs[0], d.handbrake = s.signs[1] != 0, d.oil = s.signs[2] != 0, d.flash = std::fmod(s.time, 0.2) < 0.1;
+    d.show_position = s.show_position, d.show_lap = s.show_lap && !s.no_lap, d.show_time = s.show_time;
+    d.lap_ms = s.lap_ms, d.last_ms = s.last_ms, d.side = game_area::side(), d.opacity = s.opacity;
+    if (s.tires_on)
+        for (int w = 0; w < 4; ++w) d.tire[w] = s.tire_rgb[w];
+    if (!mod_atlas) { // the pictures, unpacked once
+        std::vector<u8> px;
+        px.reserve(size_t(kGt7W) * kGt7H * 4);
+        for (const unsigned run : kGt7Rle) {
+            const u8 gray = u8(run >> 8), alpha = u8(run);
+            for (unsigned n = run >> 16; n > 0; --n) px.insert(px.end(), {gray, gray, gray, alpha});
+        }
+        mod_atlas = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, kGt7W, kGt7H);
+        if (!mod_atlas) return;
+        SDL_UpdateTexture(mod_atlas, nullptr, px.data(), kGt7W * 4);
+        SDL_SetTextureBlendMode(mod_atlas, SDL_BLENDMODE_BLEND);
+    }
+    // Shapes and pictures in one list, in their order: a shape takes the atlas's white block.
+    std::vector<SDL_Vertex> v;
+    const Gt7Sprite& white = kGt7Sprites[G_white];
+    const SDL_FPoint solid{(white.x + 3.0f) / kGt7W, (white.y + 3.0f) / kGt7H};
+    auto put = [&](float x, float y, unsigned rgb, float a, SDL_FPoint uv) {
+        SDL_Vertex q = vertex(x, y, u8(rgb >> 16), u8(rgb >> 8), u8(rgb), a);
+        q.tex_coord = uv;
+        v.push_back(q);
+    };
+    auto tri = [&](float ax, float ay, float bx, float by, float cx, float cy, unsigned rgb, float a) {
+        put(ax, ay, rgb, a, solid), put(bx, by, rgb, a, solid), put(cx, cy, rgb, a, solid);
+    };
+    auto spr = [&](float x, float y, float w, float h, float tx, float ty, float tw, float th, unsigned rgb, float a) {
+        const float u0 = tx / kGt7W, v0 = ty / kGt7H, u1 = (tx + tw) / kGt7W, v1 = (ty + th) / kGt7H;
+        put(x, y, rgb, a, {u0, v0}), put(x + w, y, rgb, a, {u1, v0}), put(x + w, y + h, rgb, a, {u1, v1});
+        put(x, y, rgb, a, {u0, v0}), put(x + w, y + h, rgb, a, {u1, v1}), put(x, y + h, rgb, a, {u0, v1});
+    };
+    if (bottom) mod_bottom(d, tri, spr);
+    else mod_top(d, tri, spr);
+    if (!v.empty()) SDL_RenderGeometry(r, mod_atlas, v.data(), int(v.size()), nullptr, 0);
+    if (bottom || !map_texture || !s.show_map || map.image.width <= 0 || map.image.height <= 0) return;
+    const float w = float(map.image.width), h = float(map.image.height), k = std::min(120.0f / w, 92.0f / h);
+    const DisplayRect at{640 + game_area::side() - 161, 13, w * k, h * k};
+    SDL_SetTextureColorMod(map_texture, 255, 255, 255);
+    SDL_SetTextureAlphaMod(map_texture, u8(255 * std::clamp(s.opacity, 0.0f, 1.0f)));
+    const SDL_FRect dst = to_ui(at);
+    SDL_RenderTexture(r, map_texture, nullptr, &dst);
+    for (size_t i = s.cars.size(); i-- > 0;) {
+        const Picture& pic = picture(i == 0 ? "point_target" : "point_rival");
+        float mx, my;
+        map.map(s.cars[i].x, s.cars[i].z, mx, my);
+        draw_picture(pic, {at.x + mx * k - pic.w * k / 2, at.y + my * k - pic.h * k / 2, pic.w * k, pic.h * k}, kNeutral, s.opacity);
     }
 }
 
@@ -1074,56 +1302,39 @@ void RaceHud::Impl::draw_suggested_gear(const DisplayRect& box, const HudState& 
               std::string(1, s.stepless ? 'C' : char('0' + gear_shown[h])));
 }
 
-// HUD mod: the chase view's meters at the bottom middle: a red rev bar, "speed | gear" and the unit,
-// with a small boost ring on a turbocharged car. Drawn with plain shapes, so no new pictures are needed.
+// The chase view's meters at the bottom right: the speed on its plate, the gear, the rev bar.
 void RaceHud::Impl::draw_chase_panel(const HudState& s) {
     const PanelForm form = panel_form(s);
-    const float C = float(form.C), B = float(form.B);
+    const int R = form.R, B = form.B;
+    const u8 right = form.right();
     const float o = s.opacity;
+    // (a stacked half's panel: the projection moved 240 up, 0x39F698; its places here already 240 higher)
     std::optional<TextFrameScope> shifted;
     if (s.split == 1 && text_frame) {
         race::DisplayFrame f = *text_frame;
         f.shift_y = 240;
         shifted.emplace(f);
     }
-    // The dark plate (narrower at the top) and the two end brackets.
-    triangles({vertex(C - 82, B - 40, 0, 0, 0, o * 0.45f), vertex(C + 82, B - 40, 0, 0, 0, o * 0.45f), vertex(C + 100, B, 0, 0, 0, o * 0.45f),
-               vertex(C - 82, B - 40, 0, 0, 0, o * 0.45f), vertex(C + 100, B, 0, 0, 0, o * 0.45f), vertex(C - 100, B, 0, 0, 0, o * 0.45f)});
-    for (const float x : {C - 100.0f, C + 98.0f}) {
-        const float in = x < C ? x + 2 : x - 6;
-        fill({x, B - 46, 2, 46}, 0xD0, 0xD0, 0xD0, o);
-        for (const float y : {B - 46, B - 2}) fill({in, y, 6, 2}, 0xD0, 0xD0, 0xD0, o);
-    }
-    // The rev bar, arched: a dim track, lit red as far as the revs, white past the red line.
-    const float level = std::clamp(s.rpm / std::max(s.rev_dial, 1.0f), 0.0f, 1.0f);
-    const bool over = s.rpm >= s.red_line;
-    constexpr int kParts = 48;
-    std::vector<SDL_Vertex> bar;
-    for (int k = 0; k < kParts; ++k) {
-        const bool lit = float(k) / kParts < level;
-        const u8 red = lit ? (over ? 0xFF : 0xE0) : 0x50, other = lit ? (over ? 0xFF : 0x10) : 0x50;
-        auto at = [&](int i, float down) {
-            const float t = float(i) / kParts, mid = 2 * t - 1;
-            return vertex(C - 82 + 164 * t, B - 40 + 6 * mid * mid + down, red, other, other, o);
-        };
-        bar.insert(bar.end(), {at(k, 0), at(k + 1, 0), at(k + 1, 5), at(k, 0), at(k + 1, 5), at(k, 5)});
-    }
-    triangles(bar);
-    // Speed | gear.
-    const FontSpec big = font("GT4meter", 130, 1);
-    draw_text(big, C - 10, B - 14, kEndsAtPen, 0x80808080u, o, speed_text(s));
-    fill({C - 1, B - 31, 2, 20}, 0xA0, 0xA0, 0xA0, o);
-    const char gear = s.gear < 0 ? 'R' : s.gear == 0 ? 'K' : s.stepless ? 'C' : char('0' + std::clamp(s.gear, 1, 9));
-    draw_text(big, C + 26, B - 14, kCentered, 0x80808080u, o * (s.clutch_closed ? 1.0f : 0.5f), std::string(1, gear));
-    draw_at(mph ? "mph" : "kmph", {0, form.C, form.B - 2, 28, 9, 2, 1}, kNeutral, o);
-    if (s.clutch_shown) draw_clutch({C - 19, B - 50, 38, 3}, s);
-    draw_suggested_gear(race::place_rect({0, form.C, form.B - 70, 44, 32, 2, 1}, 44, 32, true), s);
-    // The game's own boost gauge, right of the panel.
-    if (s.turbo) {
-        const DialShape boost{.ox = 0, .oy = 0, .radius = 27, .tail = -0.5f, .tip = 0.85f, .base_width = 0.044f, .tip_width = 0.02752f};
-        draw_dial({C + 190, B - 50, 54, 54}, "boost", boost, s.boost, 0, 2.4f, 0, 216, 1e30f, needle_from[2], o);
-        needle_set = true;
-    }
+    std::optional<GroupScale> group(std::in_place, lower_shrink[1]);
+    draw_at(mph ? "remote_speed_mph" : "remote_speed_kmph", {0, R - 26, B - 44, 82, 26, right, 0}, kNeutral, o);
+    // The digits end where the widest number would.
+    const FontSpec meter = font("GT4meter", 100, 1);
+    const DisplayPlace speed{0, R - 59, B - 26, 0, 0, right, 1};
+    draw_text(meter, race::place_x(speed, true), float(speed.y), kEndsAtPen, kMeterBlue, o, speed_text(s));
+    if (s.clutch_shown) draw_clutch(race::place_rect({0, 320, B - 14, 38, 3, 2, 1}, 38, 3, true), s);
+    draw_gear(race::place_rect({0, R - 114, B - 44, 24, 26, right, 0}, 24, 26, true), s);
+    draw_suggested_gear(race::place_rect({0, R - 143, B - 45, 44, 32, right, 0}, 44, 32, true), s);
+    // The rev bar: the unlit bar in black at half strength, the lit part over it, and a red line
+    // over the part past the red line.
+    const DisplayPlace bar{0, R - 26, B, 160, 10, right, 1};
+    const Picture& pic = picture("rev_bar");
+    const DisplayRect at = race::place_rect(bar, pic.w, pic.h, true);
+    draw_picture(pic, at, 0x80000000u, o * 0.5f);
+    draw_picture(pic, at, 0x80FFFFFFu, o, race::rev_bar_fraction(s.rpm, s.red_line));
+    const float x0 = at.x + 0.70625f * at.w, x1 = at.x + at.w - 1, y0 = at.y - 3, y1 = at.y - 1, a = o * float(0x70) / 128.0f;
+    triangles({vertex(x0, y0, 0x99, 0, 0, a), vertex(x1, y0, 0x99, 0, 0, a), vertex(x1, y1, 0x99, 0, 0, a), vertex(x0, y0, 0x99, 0, 0, a),
+               vertex(x1, y1, 0x99, 0, 0, a), vertex(x0, y1, 0x99, 0, 0, a)});
+    group.reset();
     draw_small_parts(s, false);
 }
 
@@ -1232,7 +1443,7 @@ void RaceHud::Impl::draw_small_parts(const HudState& s, bool driver) {
     }
     if (!driver) draw_shift_lamp(s, false);
     // The sideways G meter: its base, and its point moved along it (none side by side).
-    if (driver && s.show_g_meter && !s.steering) { // (HUD mod: the chase view's speed stands there)
+    if (!form.side && s.show_g_meter && !s.steering) {
         const DisplayRect base = draw_at("g_meter_base", {0, C, B, 214, 24, 2, u8(driver ? 2 : 1)}, kNeutral, o);
         const Picture& pt = picture("g_meter_point");
         if (pt.texture && base.w > 0) {
@@ -1574,8 +1785,16 @@ void RaceHud::draw(Ui& ui, const HudState& s) {
     // The map, the place, the laps and the times by the options' parts; a replay's display draws them too (its list 0x39F878
     // by the display's parts +0x58: the options' word when the replay's display is on, RaceDisplay::vf56 0x3A2040), without
     // the REPLAY sign (its message is set up hidden, 0x39B6D4: ✔ the original's replay in Display shows none).
-    impl_->draw_map(s);
-    impl_->draw_top(s);
+    const bool mod = !s.split && !s.bspec && !s.replay && !s.license; // (HUD mod: a plain single race or time trial)
+    if (mod) {
+        HudState rest = s; // (the game still draws its messages, wrong way and refuel)
+        rest.show_position = rest.show_lap = rest.show_time = false;
+        impl_->draw_top(rest);
+        impl_->draw_mod(s, false);
+    } else {
+        impl_->draw_map(s);
+        impl_->draw_top(s);
+    }
     draw_plate();
     edge.reset(), edge.emplace(1);
     draw_car_name(s.show_meter);
@@ -1587,6 +1806,7 @@ void RaceHud::draw(Ui& ui, const HudState& s) {
     if (!s.show_meter) return;
     if (s.steering && !s.split) impl_->draw_steering(s);
     if (s.hybrid) impl_->draw_hybrid_panel(s);
+    else if (mod) impl_->draw_mod(s, true); // (HUD mod: in every view)
     else if (s.driver_view) impl_->draw_driver_panel(s);
     else impl_->draw_chase_panel(s);
 }
