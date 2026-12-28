@@ -542,6 +542,7 @@ private:
     static constexpr const char* kFastest = "Fastest cars";
     static constexpr const char* kRally = "Rally cars";
     static constexpr const char* kGarage = "Garage";
+    static constexpr const char* kEligible = "Eligible cars";
 
     // ---- GT3-style car select: makers grid -> maker's cars (big 3D car, paint, stats,
     // thumbnail strip rendered from the real 3D models, never the 50x30 disc pictures).
@@ -734,13 +735,17 @@ private:
         const char* label;
         int id; // 0 makers grid, 1 find, 2 fastest, 3 favorites, 4 recent, 5 every car, 6 garage, 7 rally
     };
-    static constexpr Tab kTabs[] = {{"Makers", 0}, {"Garage", 6}, {"Find a car", 1}, {"Fastest", 2},
+    static constexpr Tab kTabs[] = {{"Makers", 0}, {"Garage", 6}, {"Eligible", 8}, {"Find a car", 1}, {"Fastest", 2},
                                     {"Rally", 7}, {"Favorites", 3}, {"Recent", 4}, {"Every car", 5}};
-    // The tabs this picker shows: Garage only when the page that opened it offers garage cars.
+    // The tabs this picker shows: Garage only when the page that opened it offers garage cars,
+    // Eligible only when the lobby gave it a rule for which cars may race.
     std::vector<Tab> tabs() const {
         std::vector<Tab> out;
-        for (const Tab& t : kTabs)
-            if (t.id != 6 || o_.garage_chosen) out.push_back(t);
+        for (const Tab& t : kTabs) {
+            if (t.id == 6 && !o_.garage_chosen) continue;
+            if (t.id == 8 && !o_.eligible) continue;
+            out.push_back(t);
+        }
         return out;
     }
     // L2/R2: the tab before or after the current one, wrapping.
@@ -766,7 +771,7 @@ private:
             mode_ = Mode::Find, list_title_ = "Find a car", refresh_find(), rows_.selected = 0, rows_.scroll.first = 0;
             return;
         }
-        open_list(id == 2 ? kFastest : id == 7 ? kRally : id == 3 ? "Favorites" : id == 4 ? "Recent cars" : kEvery);
+        open_list(id == 2 ? kFastest : id == 7 ? kRally : id == 8 ? kEligible : id == 3 ? "Favorites" : id == 4 ? "Recent cars" : kEvery);
         rows_.selected = 0, rows_.scroll.first = 0;
     }
     void draw_tabs(Ui& ui, int active) {
@@ -1440,6 +1445,10 @@ private:
             std::sort(list_.begin(), list_.end(), car_name_less);
         } else if (what == kEvery) {
             list_ = allowed_;
+            std::sort(list_.begin(), list_.end(), car_name_less);
+        } else if (what == kEligible) {
+            for (const CarCatalog::Car& c : cars_->cars())
+                if (o_.eligible && o_.eligible(c)) list_.push_back(&c);
             std::sort(list_.begin(), list_.end(), car_name_less);
         } else if (what == "Favorites") {
             garage_at_.clear();

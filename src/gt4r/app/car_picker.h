@@ -116,6 +116,9 @@ struct CarPickerOptions {
     PickedCar now;                       // shown first (its maker's list, its color)
     // Which cars may be chosen (null: all); the others are not listed.
     std::function<bool(const CarCatalog::Car&)> allowed;
+    // The online lobby's Eligible cars tab (null: no such tab). The other tabs keep their own lists.
+    // A car is listed there only when this returns true.
+    std::function<bool(const CarCatalog::Car&)> eligible;
     bool colors = true; // a color page after the car (else paint 0, or now.paint when the car is now's)
     // The saved game's favorite cars (labels), shown with the picker's own favorites (below) in its
     // Favorites list and counted as favorites there. The online lobby passes its game's, so the

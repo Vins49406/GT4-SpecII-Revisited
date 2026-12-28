@@ -13,8 +13,8 @@ namespace gt4r {
 
 namespace {
 
-constexpr const char *kMakers = "By maker", *kGarage = "Garage", *kFind = "Find a car", *kFastest = "Fastest cars", *kRally = "Rally cars",
-                     *kFavorites = "Favorites", *kRecent = "Recent cars", *kEvery = "Every car";
+constexpr const char *kMakers = "By maker", *kGarage = "Garage", *kEligible = "Eligible cars", *kFind = "Find a car", *kFastest = "Fastest cars",
+                     *kRally = "Rally cars", *kFavorites = "Favorites", *kRecent = "Recent cars", *kEvery = "Every car";
 constexpr int kPowers[] = {0, 150, 200, 250, 300, 400, 500, 600, 800, 1000};
 constexpr int kFindRows = 6; // text, sort, power, drivetrain, race cars, clear
 
@@ -59,6 +59,7 @@ LobbyCarPicker::LobbyCarPicker(App& app, std::shared_ptr<CarCatalog> cars, CarPi
     }
     top_ = {kMakers};
     if (o_.garage_chosen) top_.push_back(kGarage);
+    if (o_.eligible) top_.push_back(kEligible);
     for (const char* list : {kFind, kFastest, kRally, kFavorites, kRecent, kEvery}) top_.push_back(list);
     open(Page::Top, "");
 }
@@ -119,6 +120,7 @@ void LobbyCarPicker::build(int focus) {
         for (const std::string& what : top_) {
             if (what == kMakers) add(what, std::to_string(maker_names_.size()) + " makers", "The cars of one maker.");
             else if (what == kGarage) add(what, std::to_string(o_.garage.size()), "Gran Turismo mode's cars from your saved game, with their parts and settings.");
+            else if (what == kEligible) add(what, std::to_string(eligible_count()), "Cars that meet this lobby's rules.");
             else if (what == kFind) add(what, query_.empty() && !max_power_ && !drive_ && !race_only_ ? "" : "Filters on", "Search by name, sort by speed, filter by power and drivetrain.");
             else if (what == kFastest) add(what, "", "Every car by its estimated top speed.");
             else if (what == kRally) add(what, "", "Rally cars, WRC and Pikes Peak.");
@@ -203,6 +205,11 @@ void LobbyCarPicker::list_cars(const std::string& what) {
     const auto by_name = [](const Entry& a, const Entry& b) { return car_less(a.car, b.car); };
     if (what == kFastest) all(allowed_), sort_by_speed(list_, true);
     else if (what == kEvery) all(allowed_), std::stable_sort(list_.begin(), list_.end(), by_name);
+    else if (what == kEligible) {
+        for (const CarCatalog::Car& c : cars_->cars())
+            if (o_.eligible && o_.eligible(c)) list_.push_back({&c, -1});
+        std::stable_sort(list_.begin(), list_.end(), by_name);
+    }
     else if (what == kRally) {
         for (const CarCatalog::Car* c : allowed_) { // (the disc marks none: its name or label says so)
             const std::string t = lower(c->name + " " + c->label);
@@ -245,6 +252,14 @@ void LobbyCarPicker::searched() {
     if (stack_.back().page != Page::Find) return;
     find();
     build(0);
+}
+
+size_t LobbyCarPicker::eligible_count() const {
+    size_t n = 0;
+    if (!o_.eligible) return n;
+    for (const CarCatalog::Car& c : cars_->cars())
+        if (o_.eligible(c)) ++n;
+    return n;
 }
 
 float LobbyCarPicker::speed_of(const CarCatalog::Car* c) {
