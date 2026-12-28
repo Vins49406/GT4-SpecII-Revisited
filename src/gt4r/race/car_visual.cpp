@@ -580,14 +580,14 @@ void add_plain(scene::Mesh& mesh) {
 }
 
 // The rim's drum, seen once the tire is gone: a barrel with a lip at each side, axle along x, in rim radii.
-scene::Model rim_drum(float half, int lod) {
+scene::Model rim_drum(float face, float depth, int lod) {
     scene::Model m;
     scene::Mesh mesh;
     mesh.lod = lod;
     constexpr int kSides = 28;
-    // Rings of the profile: x, radius, shade.
-    const float ring[6][3] = {{-half, 1.02f, 150}, {-half + 0.06f, 0.92f, 90}, {-0.1f, 0.82f, 55},
-                              {0.1f, 0.82f, 55},   {half - 0.06f, 0.92f, 90},  {half, 1.02f, 165}};
+    // Rings of the profile: x, radius, shade. All of it behind the face's picture, going into the car (+x).
+    const float ring[6][3] = {{face, 0.97f, 150},           {face + 0.06f, 0.90f, 90},         {face + 0.3f * depth, 0.80f, 55},
+                              {face + 0.7f * depth, 0.80f, 55}, {face + depth - 0.06f, 0.90f, 90}, {face + depth, 0.95f, 165}};
     for (const auto& g : ring)
         for (int i = 0; i <= kSides; ++i) {
             const float a = 6.2831853f * float(i) / kSides;
@@ -1187,7 +1187,13 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
                 }
                 if (!turning && !bare.meshes.empty()) {
                     const float half = std::clamp(0.42f * spec.tire_width[axle] / spec.rim_radius[axle], 0.3f, 0.9f);
-                    for (int lod = 0; lod < kWheelLevels; ++lod) gt3r::course::append_model(bare, rim_drum(half, lod));
+                    // Where the face's rim edge is: the drum starts just behind it (the wheel's origin is its outer side).
+                    float face = 1e9f;
+                    for (const scene::Mesh& mesh : bare.meshes)
+                        for (const scene::Vertex& vx : mesh.vertices)
+                            if (vx.pos[1] * vx.pos[1] + vx.pos[2] * vx.pos[2] > 0.7f) face = std::min(face, vx.pos[0]);
+                    face = face < 1e9f ? face + 0.04f : 0.04f;
+                    for (int lod = 0; lod < kWheelLevels; ++lod) gt3r::course::append_model(bare, rim_drum(face, std::min(2 * half, 1.0f), lod));
                     scale_wheel_normals(bare, spec.rim_radius[axle]);
                     to_gpu(rims_[w], std::move(bare));
                 }
@@ -1217,6 +1223,26 @@ CarVisual::CarVisual(render::GpuContext& ctx, ByteSpan file, ByteSpan pat, const
         add_plain(mesh);
         chip.meshes.push_back(std::move(mesh));
         to_gpu(chip_, std::move(chip));
+    }
+    {
+        // A yellow spark streak (blowout): two crossed strips from the head (z = 0) back to z = -1, added to the picture.
+        scene::Model spark;
+        spark.name = name + "/spark";
+        scene::Mesh mesh;
+        const float corner[8][3] = {{-1, 0, 0}, {1, 0, 0}, {-0.2f, 0, -1}, {0.2f, 0, -1}, {0, -1, 0}, {0, 1, 0}, {0, -0.2f, -1}, {0, 0.2f, -1}};
+        for (int i = 0; i < 8; ++i) {
+            scene::Vertex vx;
+            vx.pos[0] = corner[i][0], vx.pos[1] = corner[i][1], vx.pos[2] = corner[i][2];
+            vx.normal[1] = 1;
+            vx.color = (i % 4) < 2 ? 0xFF60F0FFu : 0xFF00A0C0u; // bright yellow head, deeper yellow tail
+            mesh.vertices.push_back(vx);
+        }
+        for (u32 q : {0u, 4u})
+            for (u32 k : {0u, 1u, 2u, 2u, 1u, 3u}) mesh.indices.push_back(q + k);
+        add_plain(mesh);
+        mesh.primitives[0].flags = scene::kAdditive | scene::kUnlit | scene::kNoDepthWrite | scene::kDoubleSided;
+        spark.meshes.push_back(std::move(mesh));
+        to_gpu(spark_, std::move(spark));
     }
     // Showroom wheels (ours): the nearest level's tire and wheel from the showroom model, in the same units and place.
     if ((fitted_rim || !wheel_set.empty()) && car::CarFile::is_car(opt.showroom_car)) try {
