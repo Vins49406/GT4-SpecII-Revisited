@@ -236,6 +236,8 @@ struct RaceWorld::Impl {
     struct Chip { size_t car; float x, y, z, vx, vy, vz, angle, spin, size, ground, life; };
     std::vector<Chip> chips;
     std::vector<unsigned> blown_before;
+    struct RimSpark { size_t car; float x, y, z, vx, vy, vz, rx, ry, rz, ground, life; };
+    std::vector<RimSpark> rim_sparks;
     std::vector<std::array<float, 4>> puff;
     u32 chip_seed = 1;
     float chip_random() { // 0 .. 1
@@ -2116,14 +2118,6 @@ void RaceWorld::present(std::span<const race::CarState> cars, const audio::Sound
             if (m.leaf_ground) m.particles->emit_leaves(cars[c], road);
         for (size_t c = 0; c < cars.size() && c < car_visuals_.size(); ++c) {
             const race::CarVisual& v = *car_visuals_[c];
-            // Sparks where each bare rim meets the road.
-            const race::CarState& cs = cars[c];
-            for (size_t w = 0; w < 4; ++w) {
-                const race::WheelState& ws = cs.wheels[w];
-                if (!ws.blown || !ws.on_ground) continue;
-                const float down = v.spec().tire_radius[w / 2];
-                m.particles->emit_rim_sparks(cs, {ws.center.x - cs.up.x * down, ws.center.y - cs.up.y * down, ws.center.z - cs.up.z * down}, road);
-            }
             if (v.spark_points().empty()) continue;
             render::Mat4 ground;
             const bool on_road = v.ground_matrix(cars[c], ground, 0);
@@ -2134,7 +2128,7 @@ void RaceWorld::present(std::span<const race::CarState> cars, const audio::Sound
     { // Blowouts: the bang, the puff and the rubber, once, on the step a wheel goes.
         const float dt = setup_.rate.length();
         const bool first = m.blown_before.size() != cars.size();
-        if (first) m.blown_before.assign(cars.size(), 0), m.puff.assign(cars.size(), {}), m.chips.clear();
+        if (first) m.blown_before.assign(cars.size(), 0), m.puff.assign(cars.size(), {}), m.chips.clear(), m.rim_sparks.clear();
         for (size_t c = 0; c < cars.size(); ++c) {
             unsigned now = 0;
             for (size_t w = 0; w < 4; ++w) {
@@ -2157,6 +2151,35 @@ void RaceWorld::present(std::span<const race::CarState> cars, const audio::Sound
             }
             m.blown_before[c] = now;
         }
+        // Yellow sparks under each bare rim, from 40 km/h.
+        for (size_t c = 0; c < cars.size(); ++c) {
+            const auto& v = cars[c].velocity;
+            const float least = 40.0f / 3.6f;
+            if (v.x * v.x + v.y * v.y + v.z * v.z < least * least || c >= car_visuals_.size()) continue;
+            for (size_t w = 0; w < 4; ++w) {
+                const race::WheelState& ws = cars[c].wheels[w];
+                if (!ws.blown || !ws.on_ground) continue;
+                const float radius = car_visuals_[c]->spec().tire_radius[w / 2];
+                // Only on paved road (asphalt and concrete): the materials the game's own sparks use; not grass or dirt.
+                const auto under = race::road_point(course_->road(), ws.center.x, ws.center.z, ws.center.y - radius + 1.0f);
+                if (!under) continue;
+                const unsigned mat = under->material;
+                if (!(mat == 0 || mat == 1 || mat == 7 || (mat >= 9 && mat <= 12))) continue;
+                for (int k = 0; k < 4 && m.rim_sparks.size() < 400; ++k) {
+                    // rx, ry, rz: its motion against the car's (the way the streak points).
+                    const float rx = -v.x * 0.3f + (m.chip_random() - 0.5f) * 4, ry = 0.5f + m.chip_random() * 2.5f,
+                                rz = -v.z * 0.3f + (m.chip_random() - 0.5f) * 4;
+                    m.rim_sparks.push_back({c, ws.center.x, ws.center.y - radius + 0.04f, ws.center.z, v.x + rx, ry, v.z + rz, rx, ry, rz,
+                                            ws.center.y - radius + 0.02f, 0.08f + m.chip_random() * 0.18f});
+                }
+            }
+        }
+        for (auto& p : m.rim_sparks) {
+            p.life -= dt, p.vy -= 9.81f * dt, p.ry -= 9.81f * dt;
+            p.x += p.vx * dt, p.y += p.vy * dt, p.z += p.vz * dt;
+            if (p.y < p.ground) p.y = p.ground, p.vy = -p.vy * 0.4f, p.ry = p.vy;
+        }
+        std::erase_if(m.rim_sparks, [](const auto& p) { return p.life <= 0; });
         for (auto& k : m.chips) {
             k.life -= dt, k.vy -= 9.81f * dt;
             k.x += k.vx * dt, k.y += k.vy * dt, k.z += k.vz * dt, k.angle += k.spin * dt;
@@ -2668,6 +2691,14 @@ RaceWorld::Scene RaceWorld::collect(std::span<const race::CarState> cars, const 
     // The sparks and the leaves: the one-player view and the photos, not a split screen's halves (0x33EAB8).
     if (!split && m.particles)
         m.particles->add_items(m.items, pose.view, effects_blend_, lens_.has_value(), env, race::engine_multiplies_picture() ? course_->color_scale() : 1.0f);
+    for (const auto& p : m.rim_sparks) {
+        if (p.car >= car_visuals_.size() || !car_visuals_[p.car]->spark_model()) continue;
+        const float yaw = std::atan2(p.rx, p.rz), pitch = -std::atan2(p.ry, std::sqrt(p.rx * p.rx + p.rz * p.rz));
+        const float length = std::min(0.6f, 0.03f * std::sqrt(p.rx * p.rx + p.ry * p.ry + p.rz * p.rz) + 0.08f);
+        m.items.push_back({car_visuals_[p.car]->spark_model(),
+                           render::translate({p.x, p.y, p.z}) * render::rotate_y(yaw) * render::rotate_x(pitch) * render::scale({0.012f, 0.012f, length}),
+                           0});
+    }
     for (const auto& k : m.chips) {
         if (k.car >= car_visuals_.size() || !car_visuals_[k.car]->chip_model()) continue;
         m.items.push_back({car_visuals_[k.car]->chip_model(),
