@@ -3594,6 +3594,7 @@ public:
         h.throttle = me.throttle, h.brake = me.brake;
         h.clutch_shown = clutch_shown_ && shown_car == 0 && !watched_ && !h.replay;
         h.clutch = h.clutch_shown ? clutch_throw_ : 0.0f;
+        h.manual = !setup_.player.automatic;
         h.fuel_on = world_->counts_fuel() && !world_->course().road().gtrw && shown_car == 0 && !spectating();
         h.fuel = replaying_ ? 1.0f : world_->fuel_share(shown_car);
         // The tire diagram: only in a race that wears its tires (the display's flag), each wheel in the color of its
