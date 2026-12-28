@@ -1862,6 +1862,12 @@ void CarVisual::add_items(std::vector<render::DrawItem>& items, const CarState& 
         // The brake parts in the wheel's frame; the tire and the wheel turned and scaled in it, with
         // their turning pictures when the wheel turns fast enough.
         if (lod >= kWheelLevels && far_wheel_face_) break; // the far level draws its wheels itself
+        // A blown wheel sits on its rim: the brake goes down with it, by the same distance.
+        Mat4 frame = wheel_frame(s, spec_, w);
+        if (wheels && wheel_drawn_[size_t(w)] && s.wheels[w].blown && rims_[size_t(w)]) {
+            const float drop = std::max(0.0f, spec_.tire_radius[w / 2] - spec_.rim_radius[w / 2] - 0.012f);
+            frame = render::translate({-s.up.x * drop, -s.up.y * drop, -s.up.z * drop}) * frame;
+        }
         if (gt3_file_) {
             bool parts = false;
             if (gt3_brakes_shown(s, w, eye, view, parts)) {
@@ -1870,18 +1876,18 @@ void CarVisual::add_items(std::vector<render::DrawItem>& items, const CarState& 
                 const render::GpuModel* brake = near && showroom_brakes_[size_t(w)] ? showroom_brakes_[size_t(w)].get() : brakes_[size_t(w)].get();
                 const render::GpuModel* hot = near && showroom_glows_[size_t(w)] ? showroom_glows_[size_t(w)].get() : glows_[size_t(w)].get();
                 if (parts && brake) {
-                    render::DrawItem it{brake, wheel_frame(s, spec_, w), 0};
+                    render::DrawItem it{brake, frame, 0};
                     it.in_order = true;
                     items.push_back(it);
                 }
                 if (const float fix = gt3r::brake_glow_fix(s.wheels[w].brake_heat, glow_gain_); fix > 0 && hot) {
-                    render::DrawItem it{hot, wheel_frame(s, spec_, w) * render::rotate_x(-s.wheels[w].spin), 0};
+                    render::DrawItem it{hot, frame * render::rotate_x(-s.wheels[w].spin), 0};
                     it.tint = fix, it.no_fog = true;
                     items.push_back(it);
                 }
             }
         } else {
-            add_brake_items(items, brakes_[size_t(w)].get(), glows_[size_t(w)].get(), brake_glow(s.wheels[w].brake_heat), wheel_frame(s, spec_, w), part_lod);
+            add_brake_items(items, brakes_[size_t(w)].get(), glows_[size_t(w)].get(), brake_glow(s.wheels[w].brake_heat), frame, part_lod);
         }
         if (!wheels || !wheel_drawn_[size_t(w)]) continue;
         const bool turning = wheel_turning(s.wheels[w], step);
