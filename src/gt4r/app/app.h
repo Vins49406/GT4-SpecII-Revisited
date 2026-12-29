@@ -109,6 +109,8 @@ public:
     // A finger that goes down at (x, y), UI units, on something of this screen's own drawn over the on-screen controls (the pit
     // stop menu's items over the driving controls): this screen gets it, the controls do not.
     virtual bool takes_touch(float /*x*/, float /*y*/) const { return false; }
+    // A clean picture: the on-screen controls are not drawn (they still work).
+    virtual bool hides_controls() const { return false; }
     // Android's back button here: Start (a race the player drives pauses), else Triangle (back). Either is pressed for one frame
     // only, so what it closes does not see it held after (App::event).
     virtual bool back_is_start() const { return false; }

@@ -1,5 +1,6 @@
 // Gran Turismo 4's own routines of the race step: the engine, clutch, gearbox and driveline (rules_drive.h).
 
+#include "gt4r/sim/rules_aids.h"
 #include "gt4r/sim/rules_drive.h"
 
 #include "gt4r/sim/program.h"
@@ -649,6 +650,12 @@ void axle_step(ex::Car& c, DriveExtra& x, const WheelLayout& l, const DriveTable
         // 0x368628: the hybrid one-speed box's torque (none to the driveline while the clutch is open).
         tc = x.hybrid_car ? hybrid_box(c, *x.hybrid_car, x.hybrid, t.hybrid, x.e.idle) : hybrid_box(c, x, x.hybrid, t.hybrid, x.e.idle);
         if (c.clutch == 0) tc = k0;
+        // Ours: the boost button: more torque while the store lasts (about 10 s of a full one).
+        if (player_boost && c.driver_kind == 0 && c.control == 0 && c.gear > 0 && c.clutch != 0 && k0 < x.hybrid.store) {
+            tc = tc * F::raw(0x3FB33333);
+            x.hybrid.store = x.hybrid.store - c.dt * F::raw(0x3DCCCCCD);
+            if (x.hybrid.store < k0) x.hybrid.store = k0;
+        }
     } else if (c.clutch != 0) {
         F te;
         if (stepless(d)) te = stepless_torque(c, x, t);

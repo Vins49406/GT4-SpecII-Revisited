@@ -732,6 +732,24 @@ struct RaceHud::Impl {
     void mod_box(const DisplayRect& b, const SDL_FColor& c, SDL_Texture* texture = nullptr, const SDL_FRect& src = {0, 0, 1, 1}) {
         mod_quad({{b.x, b.y}, {b.x + b.w, b.y}, {b.x + b.w, b.y + b.h}, {b.x, b.y + b.h}}, {c, c, c, c}, texture, src);
     }
+    // A text of a picture's letters: its strip is 16 equal cells, "0123456789'.:/+-", each letter standing on the cell's foot.
+    // The marks take less room than the digits. Returns the line's width; draws it from `x` when `draw`.
+    float mod_strip(const race::HudPart& p, const std::string& words, float x, float squeeze, bool draw, float opacity) {
+        const Picture& pic = mod_pictures[p.picture];
+        if (!pic.texture || pic.h <= 0) return 0;
+        static constexpr std::string_view kCells = "0123456789'.:/+-";
+        const float h = p.h > 0 ? p.h : float(pic.h), cell = h * (float(pic.w) / kCells.size()) / float(pic.h) * squeeze;
+        float pen = 0;
+        for (const char c : words) {
+            const size_t i = kCells.find(c);
+            const float step = i == std::string_view::npos || c == '\'' || c == '.' || c == ':' ? cell * 0.45f : cell;
+            if (draw && i != std::string_view::npos)
+                mod_box({x + pen - (cell - step) / 2, p.y - h, cell, h}, mod_color(p.color, opacity), pic.texture,
+                        {float(i) / kCells.size(), 0, 1.0f / kCells.size(), 1});
+            pen += step;
+        }
+        return pen;
+    }
     static SDL_FPoint mod_direction(float degrees) { return {std::sin(degrees * kPi / 180), -std::cos(degrees * kPi / 180)}; } // (0: up)
     // A ring's part from `a` to `b` of its way (0 .. 1).
     void mod_ring(const race::HudPart& p, float cx, float a, float b, const SDL_FColor& c) {
@@ -782,7 +800,8 @@ struct RaceHud::Impl {
         set(V::SideForce, s.lateral_g), set(V::Boost, s.boost), set(V::Fuel, s.fuel), set(V::Nitrous, s.nitrous.value_or(0));
         set(V::Place, float(s.place)), set(V::Cars, float(s.field_size)), set(V::Lap, float(s.lap)), set(V::Laps, float(s.laps));
         set(V::Turbo, s.turbo), set(V::HasNitrous, s.nitrous.has_value()), set(V::HasFuel, s.fuel_on), set(V::HasTires, s.tires_on);
-        set(V::HasClutch, s.clutch_shown), set(V::ShiftLamp, s.shift_lamp);
+        set(V::Manual, s.manual), set(V::AbsOn, s.abs_on), set(V::AbsWork, s.abs_work), set(V::TireFl, s.tire_left[0]), set(V::TireFr, s.tire_left[1]),
+        set(V::TireRl, s.tire_left[2]), set(V::TireRr, s.tire_left[3]), set(V::HasClutch, s.clutch_shown), set(V::ShiftLamp, s.shift_lamp);
         set(V::Asm, s.signs[0] > 0), set(V::BrakeSign, s.signs[1] > 0), set(V::OilSign, s.signs[2] > 0);
         set(V::Driver, s.driver_view), set(V::Chase, !s.driver_view), set(V::Touch, !s.touch_controls.empty()), set(V::Mph, mph);
         set(V::Online, !s.letters.empty()), set(V::LongRace, s.total_display), set(V::Leader, s.place == 1);
@@ -978,7 +997,7 @@ struct RaceHud::Impl {
                 words = mod_words(s, v, p);
                 if (words.empty()) continue;
                 f = mod_font(p.font, p.size);
-                w = text_width(f, words);
+                w = p.picture.empty() ? text_width(f, words) : mod_strip(p, words, 0, 1, false, o);
                 if (p.w > 0) w = std::min(w, p.w);
                 left = p.align == Align::Center ? p.x - w / 2 : p.align == Align::Right ? p.x - w : p.x;
             } else if (round) {
@@ -997,7 +1016,16 @@ struct RaceHud::Impl {
             case Kind::Picture:
                 if (const Picture& pic = mod_pictures[p.picture]; pic.texture) mod_box({x, p.y, w, h}, mod_color(p.color, o), pic.texture);
                 break;
-            case Kind::Text: mod_line(f, x, p.y, p.align == Align::Center ? kCentered : p.align == Align::Right ? kEndsAtPen : 0, p.color, o, words, p.w, p.shadow); break;
+            case Kind::Text: {
+                if (p.picture.empty()) {
+                    mod_line(f, x, p.y, p.align == Align::Center ? kCentered : p.align == Align::Right ? kEndsAtPen : 0, p.color, o, words, p.w, p.shadow);
+                    break;
+                }
+                const float wide = mod_strip(p, words, 0, 1, false, o), fit = p.w > 0 && wide > p.w ? p.w / wide : 1;
+                const float at = p.align == Align::Center ? x - wide * fit / 2 : p.align == Align::Right ? x - wide * fit : x;
+                mod_strip(p, words, at, fit, true, o);
+                break;
+            }
             case Kind::Bar: mod_bar(p, {x, p.y, w, h}, v, o); break;
             case Kind::Needle: mod_needle(p, x, v, o); break;
             case Kind::Arc: {

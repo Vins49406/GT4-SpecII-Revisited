@@ -107,6 +107,9 @@ struct HudState {
     // each wheel's color by its wear level (front left, front right, rear left, rear right), and
     // B-spec's pit command waiting ("P" lit, the box saying "Pit Stop").
     bool tires_on = false;
+    bool manual = false; // a manual gearbox (mod HUDs)
+    bool abs_on = true, abs_work = false;       // (mod HUDs)
+    float tire_left[4] = {1, 1, 1, 1};          // the tread left, 0..1 (mod HUDs)
     u32 tire_rgb[4] = {0, 0, 0, 0}; // 0xBBGGRR
     bool pit_command = false;
     // B-spec (the player directs, the computer drives his car): display mode 1's places (the total

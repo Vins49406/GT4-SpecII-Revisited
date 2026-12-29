@@ -35,7 +35,9 @@ constexpr ValueName kValues[] = {
     {"has_clutch", HudValue::HasClutch, Option::Meter}, {"shift_lamp", HudValue::ShiftLamp, Option::Meter}, {"asm", HudValue::Asm, Option::Meter},
     {"brake_sign", HudValue::BrakeSign, Option::Meter}, {"oil_sign", HudValue::OilSign, Option::Meter}, {"driver", HudValue::Driver, Option::None},
     {"chase", HudValue::Chase, Option::None}, {"touch", HudValue::Touch, Option::None}, {"mph", HudValue::Mph, Option::None},
-    {"online", HudValue::Online, Option::None}, {"long_race", HudValue::LongRace, Option::None}, {"leader", HudValue::Leader, Option::None},
+    {"online", HudValue::Online, Option::None}, {"long_race", HudValue::LongRace, Option::None}, {"leader", HudValue::Leader, Option::None}, {"manual", HudValue::Manual, Option::Meter},
+    {"abs_on", HudValue::AbsOn, Option::Meter}, {"abs_work", HudValue::AbsWork, Option::Meter}, {"tire_fl", HudValue::TireFl, Option::Meter},
+    {"tire_fr", HudValue::TireFr, Option::Meter}, {"tire_rl", HudValue::TireRl, Option::Meter}, {"tire_rr", HudValue::TireRr, Option::Meter},
 };
 static_assert(std::size(kValues) == size_t(HudValue::Count));
 
@@ -214,8 +216,8 @@ bool read_key(HudPart& p, const std::string& key, const std::string& v, bool& kn
         const std::string w = gt3r::to_lower(v);
         return p.blink = w == "yes", w == "yes" || w == "no";
     }
-    if (!round && (key == "w" || key == "h") && !(k == Kind::Leaderboard && key == "h") && !(k == Kind::Text && key == "h")) return num(key == "w" ? p.w : p.h, 0, 2000);
-    if ((k == Kind::Picture || k == Kind::Bar || k == Kind::Needle) && key == "picture") return p.picture = v, !v.empty();
+    if (!round && (key == "w" || key == "h") && !(k == Kind::Leaderboard && key == "h")) return num(key == "w" ? p.w : p.h, 0, 2000);
+    if ((k == Kind::Picture || k == Kind::Bar || k == Kind::Needle || k == Kind::Text) && key == "picture") return p.picture = v, !v.empty();
     if (k == Kind::Needle && (key == "w" || key == "h")) return num(key == "w" ? p.w : p.h, 0, 2000);
     if (k == Kind::Bar || round) {
         if (key == "min") return oper(p.min);

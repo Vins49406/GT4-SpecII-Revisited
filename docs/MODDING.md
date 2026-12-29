@@ -1024,7 +1024,7 @@ Every part can have:
 Angles (`from`, `to`) are degrees clockwise from straight up: -130 to 130 is a usual dial. A needle's picture points straight up;
 `pivot_x` and `pivot_y` are the point it turns about, from the picture's top left corner, and may lie outside it.
 
-Fonts are the disc's: `text`, `title` (large words), `times`, `digits`, `big_digits` (these two have little more than numbers) and
+A text can draw with its own letters: `picture` is a strip of 16 equal cells, `0123456789'.:/+-`, and `h` the letters' height.\n\nFonts are the disc's: `text`, `title` (large words), `times`, `digits`, `big_digits` (these two have little more than numbers) and
 `meter`. `size` is in percent.
 
 ### Values
@@ -1043,7 +1043,7 @@ For `value`, `min`, `max`, `step`, `red_from` and `when`. A number can stand in 
 | `place`, `cars`, `lap`, `laps` | `laps` is 0 in a race without a number of laps |
 | `turbo`, `has_nitrous`, `has_fuel`, `has_tires`, `has_clutch` | yes or no: what the car and the race have |
 | `shift_lamp`, `asm`, `brake_sign`, `oil_sign` | yes or no: the lamps |
-| `driver`, `chase`, `touch`, `mph`, `online`, `long_race`, `leader` | yes or no: the view, touch controls on the screen, the unit, an online race, a race shown with its total time, first place |
+| `driver`, `chase`, `touch`, `mph`, `online`, `long_race`, `leader`, `manual` | yes or no: the view, touch controls on the screen, the unit, an online race, a race shown with its total time, first place |
 
 ### Words
 

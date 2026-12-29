@@ -1028,7 +1028,7 @@ SDL_AppResult App::iterate() {
     updates().dialog_render(*ui_); // (centered on whatever width the screen below laid out)
     if (touch_ui_) {
         touch_.set_safe_area(safe_area_window());
-        touch_.render(*ui_);
+        if (screens_.empty() || !screens_.back()->hides_controls()) touch_.render(*ui_);
     }
     draw_fps(!game);
 #if GT3R_XR

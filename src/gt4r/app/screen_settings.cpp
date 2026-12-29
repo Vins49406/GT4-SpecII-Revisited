@@ -397,6 +397,42 @@ private:
                 });
             });
         }
+        rows_.choice("ABS (your car)", {"On", "Off"}, !v.abs, [set](size_t i) { set([&](auto& n) { n.abs = i == 0; }); });
+        rows_.choice("Driving physics", {"Original", "Simulation"}, v.sim_physics, [set](size_t i) { set([&](auto& n) { n.sim_physics = i == 1; }); });
+        rows_.choice("AI level", {"Easy", "Balanced", "Hard"}, size_t(v.ai_level + 1), [set](size_t i) { set([&](auto& n) { n.ai_level = int(i) - 1; }); });
+        rows_.choice("Night race", {"Off", "On"}, v.night, [set](size_t i) { set([&](auto& n) { n.night = i == 1; }); });
+        rows_.choice("Headlight range", {"Short", "Normal", "Long"}, size_t(v.headlights), [set](size_t i) { set([&](auto& n) { n.headlights = int(i); }); });
+        {
+            static constexpr int kLaps[] = {0, 1, 2, 3, 5, 7, 10, 15, 20, 25, 30, 50, 99};
+            std::vector<std::string> names{"Race's own"};
+            size_t at = 0;
+            for (size_t i = 1; i < std::size(kLaps); ++i) {
+                names.push_back(std::to_string(kLaps[i]));
+                if (kLaps[i] == v.race_laps) at = i;
+            }
+            rows_.choice("Single race laps", names, at, [set](size_t i) { set([&](auto& n) { n.race_laps = kLaps[i]; }); });
+        }
+        rows_.choice("Single race tires (your car)", {"Race's own", "N1", "N2", "N3", "S1", "S2", "S3", "R1", "R2", "R3"}, size_t(v.race_tire),
+                     [set](size_t i) { set([&](auto& n) { n.race_tire = int(i); }); });
+        {
+            namespace r = sim::rules;
+            // (the value of the first choice: the others count up from it)
+            const auto tune = [&](const char* label, std::vector<std::string> names, int id, int first) {
+                rows_.choice(label, names, size_t(std::clamp(v.tune[size_t(id)] - first, 0, int(names.size()) - 1)),
+                             [set, id, first](size_t i) { set([&](auto& n) { n.tune[size_t(id)] = int(i) + first; }); });
+            };
+            const std::vector<std::string> five{"-2", "-1", "Standard", "+1", "+2"};
+            tune("Caster (your car)", five, r::kCaster, -2);
+            tune("Bump stop travel", five, r::kBumpStop, -2);
+            tune("Brake pressure", five, r::kBrakePressure, -2);
+            tune("Brake pads", {"Street", "Sport", "Race"}, r::kBrakePads, -1);
+            tune("Brake cooling", five, r::kBrakeCooling, -2);
+            tune("Engine map", {"Save", "Standard", "Power"}, r::kEngineMap, -1);
+            tune("Throttle shape", {"Gentle", "Standard", "Sharp"}, r::kThrottle, -1);
+            tune("Fuel load", {"Race default", "25%", "50%", "75%", "100%"}, r::kFuelLoad, 0);
+            tune("Steering ratio", {"Slow 2", "Slow 1", "Standard", "Quick 1", "Quick 2"}, r::kSteering, -2);
+            tune("ABS level", {"Low", "Standard", "High"}, r::kAbsLevel, -1);
+        }
         rows_.choice("Frame rate counter", {"Hidden", "Shown"}, v.show_fps, [set](size_t i) { set([&](auto& n) { n.show_fps = i == 1; }); });
         rows_.slider("Gamma", v.gamma, gt3r::render::kGammaMin, gt3r::render::kGammaMax, gt3r::render::kGammaStep,
                      [](float g) {

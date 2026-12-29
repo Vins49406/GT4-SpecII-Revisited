@@ -1,3 +1,4 @@
+#include "gt4r/sim/player_tune.h"
 #include "gt4r/app/race_world.h"
 #include "gt4r/app/world_record.h"
 
@@ -414,7 +415,7 @@ RaceWorld::RaceWorld(App& app, const WorldSetup& setup) : app_(app), setup_(setu
         wheel = wheels.front;
         // The car's lamp level (RaceBase::vf38 0x3882F8, through RaceCarModel::vf43): the course's night flag, but the pace car
         // (the program's name for it, 0x68D018) always lit: its glows and lit lenses in a daytime race too.
-        const int lamp_level = night_ || entry->label == kPaceCar ? 1 : 0;
+        const int lamp_level = night_ || app.video().night || entry->label == kPaceCar ? 1 : 0;
         // A mod car's body (race/mod_car_body.h): stretched, or one of its own (the time of day's: night or day).
         std::shared_ptr<const race::ModCarBody> mod_body;
         const race::CarPaint car_paint = race::car_paint(*app.db(), entry->label, e.paint);
@@ -579,7 +580,7 @@ RaceWorld::RaceWorld(App& app, const WorldSetup& setup) : app_(app), setup_(setu
                 // (elevation and azimuth in degrees), its length per metre of height.
                 const float el = -env.shadow_elev * kPi / 180, az = -env.shadow_az * kPi / 180;
                 sh.shear = RVec{std::sin(az), 0, std::cos(az)} * (env.shadow_len * std::cos(el));
-                sh.headlamps = night_ ? env.headlamp_pool : 0.0f;
+                sh.headlamps = night_ ? env.headlamp_pool : app.video().night ? std::max(env.headlamp_pool, 0.8f) : 0.0f;
                 visual->set_shadow(sh);
             }
         }
@@ -761,7 +762,7 @@ void RaceWorld::build_simulation() {
                 // whose row's +0x14 is 0, a loose course and in a run alone, 0x3F7058 a training's and a mission's); a run
                 // without laps (practice, a free run) runs on the free-run conductor, whose rule block holds 0 there (the
                 // original's Practice state); an endurance race of a time limit has no laps and counts it.
-                entries[i].fuel = setup_.event_row.size() > 0x43 && (setup_.event_row[0x43] != 0 || race::row_time_limit_ms(setup_.event_row) > 0) &&
+                entries[i].fuel = setup_.event_row.size() > 0x43 && (setup_.event_row[0x43] != 0 || race::row_time_limit_ms(setup_.event_row) > 0 || sim::rules::sim_physics) && // (ours: always, in the simulation)
                                   setup_.conductor == race::Conductor::Other &&
                                   !setup_.pace.solo && race::course_start(*app_.db(), setup_.course).fuel;
             }
@@ -801,6 +802,11 @@ void RaceWorld::build_simulation() {
                 sim::rules::event_wear_bytes(setup_.event_row.data(), rule_block);
                 // (vf26 sets the wear's rules on a course that counts fuel alone)
                 if (!race::course_start(*app_.db(), setup_.course).fuel && !app_.db()->prologue()) std::memset(rule_block, 0, sizeof rule_block);
+                // Ours: the simulation's tires wear in a race whose event has none.
+                if (sim::rules::sim_physics && rule_block[0x2C] == 0 && !entries.empty() && entries[0].fuel) {
+                    const std::array<u8, 9> wear = net::lan_wear(program, 1);
+                    std::copy(wear.begin(), wear.end(), rule_block + 0x2C);
+                }
                 session_->set_wear_rules(rule_block, !session_->loose(), program);
             }
             if (setup_.lan_wear >= 0) { // (a battle between machines: 0x354F30 in place of the event's)
@@ -820,6 +826,19 @@ void RaceWorld::build_simulation() {
                 try {
                     sim::ai::Pace pace = setup_.pace;
                     const WorldEntry& first = !overrides_.empty() && overrides_[0] ? *overrides_[0] : setup_.entries[0];
+                    { // Ours: the AI level, and in the simulation a more careful driver and no catching-up help.
+                        const int level = std::clamp(sim::rules::ai_level, -1, 1);
+                        int throttle = level < 0 ? 92 : 100, brake = level < 0 ? 90 : level > 0 ? 104 : 100, corner = level < 0 ? 95 : level > 0 ? 103 : 100;
+                        if (sim::rules::sim_physics) {
+                            brake = brake * 95 / 100, corner = corner * 97 / 100;
+                            pace.band_mode = pace.slow_pct = pace.fast_pct = 0;
+                            pace.slow = pace.fast = 0;
+                        }
+                        const auto share = [](u8& v, int pct) {
+                            if (pct != 100) v = u8(std::clamp((v ? int(v) : 100) * pct / 100, 1, 255));
+                        };
+                        for (size_t k = 0; k < 4; ++k) share(pace.throttle[k], throttle), share(pace.brake[k], brake), share(pace.corner[k], corner);
+                    }
                     pace.start_speed = u8(std::lround(std::clamp(first.start_speed * 3.6f, 0.0f, 255.0f)));
                     const race::CourseStart cs = race::course_start(*app_.db(), setup_.course);
                     pace.strip = cs.strip, pace.start_look = u8(std::max(0, race::start_code_digit(cs.code, 3)));
@@ -2922,10 +2941,58 @@ void RaceWorld::draw_view(Ui& ui, render::View3D& view3d, const SDL_FRect& rect,
         }
     }
     // A mod course's darkness and lightning flash (race/weather.h): under the glare and the glows added above (drawn first).
-    if (m.weather_on()) {
+    if (const bool night = app_.video().night && !night_; night || m.weather_on()) { // (ours: the night race darkens a day course)
         gt3r::render::ScreenBatch w;
         w.rect = rect;
-        gt3r::race::add_weather_overlay(w, m.weather.darkness, weather_flash());
+        if (!night) gt3r::race::add_weather_overlay(w, m.weather.darkness, weather_flash());
+        else {
+            // Ours: the dark laid as a mesh, thinner where a car's headlamps reach the road: each corner's ray from the
+            // camera met with the road's plane under the followed car.
+            const float flash = std::clamp(weather_flash(), 0.0f, 1.0f);
+            if (flash > 0) gt3r::race::add_weather_overlay(w, 0.0f, flash);
+            const float dark = std::max(m.weather_on() ? m.weather.darkness : 0.0f, 0.72f) * (1.0f - 0.7f * flash);
+            const float reach = app_.video().headlights == 0 ? 35.0f : app_.video().headlights == 2 ? 110.0f : 65.0f;
+            const RVec right{pose.view.at(0, 0), pose.view.at(0, 1), pose.view.at(0, 2)}, up{pose.view.at(1, 0), pose.view.at(1, 1), pose.view.at(1, 2)},
+                back{pose.view.at(2, 0), pose.view.at(2, 1), pose.view.at(2, 2)};
+            float ground = 0;
+            if (n > 0) {
+                const race::CarState& me = cars[0];
+                ground = me.position.y;
+                course_->road().height_at(me.position.x, me.position.z, me.position.y + 1.0f, ground);
+            }
+            constexpr int kAcross = 64, kDown = 48;
+            std::vector<gt3r::render::ScreenBatch::Vertex> mesh((kAcross + 1) * (kDown + 1));
+            std::vector<u32> tris;
+            tris.reserve(kAcross * kDown * 6);
+            for (int j = 0; j <= kDown; ++j)
+                for (int i = 0; i <= kAcross; ++i) {
+                    const float nx = 2.0f * float(i) / kAcross - 1.0f, ny = 1.0f - 2.0f * float(j) / kDown;
+                    const RVec ray = right * (nx / proj.at(0, 0)) + up * (ny / proj.at(1, 1)) - back;
+                    float lit = 0;
+                    if (const float t = ray.y < -1e-4f ? (ground - pose.eye.y) / ray.y : -1.0f; t > 0) {
+                        const RVec p = pose.eye + ray * t;
+                        for (size_t k = 0; k < std::min<size_t>(n, 6); ++k) {
+                            const race::CarState& car = cars[k];
+                            const float dx = p.x - car.position.x, dz = p.z - car.position.z;
+                            const float ahead = dx * car.forward.x + dz * car.forward.z - 1.8f;
+                            if (ahead <= 0 || ahead >= reach) continue;
+                            const float side = std::fabs(dx * car.right.x + dz * car.right.z) / (1.8f + ahead * 0.28f);
+                            if (side >= 1) continue;
+                            const float far_fade = 1.0f - (ahead / reach) * (ahead / reach);
+                            lit = std::max(lit, far_fade * (1.0f - side * side) * std::min(1.0f, ahead / 3.0f));
+                        }
+                    }
+                    auto& v = mesh[size_t(j * (kAcross + 1) + i)];
+                    v.x = rect.w * float(i) / kAcross, v.y = rect.h * float(j) / kDown;
+                    v.rgba[0] = v.rgba[1] = v.rgba[2] = 0, v.rgba[3] = dark * (1.0f - 0.92f * lit);
+                }
+            for (u32 j = 0; j < kDown; ++j)
+                for (u32 i = 0; i < kAcross; ++i) {
+                    const u32 a = j * (kAcross + 1) + i, b = a + kAcross + 1;
+                    for (u32 q : {a, a + 1, b + 1, a, b + 1, b}) tris.push_back(q);
+                }
+            w.add(nullptr, mesh.data(), mesh.size(), tris.data(), tris.size(), 1, gt3r::render::BlendMode::Alpha);
+        }
         if (!w.empty()) {
             gt3r::render::ScreenBatch& ob = m.overlay;
             const u32 base = u32(w.verts.size());
