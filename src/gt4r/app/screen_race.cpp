@@ -18,6 +18,7 @@
 // championship, license, mission, time_trial, freerun, practice, machinetest), `race=<label>` its event; `language=<code>`
 // the race display's language (JP, US, GB, ...: as the game's options give it, with their speed unit).
 
+#include "sim/rules_aids.h"
 #include "app/replay_scrubber.h"
 #include "app/replay_timeline.h"
 #include "race/replay_scrub.h"
@@ -6534,6 +6535,7 @@ public:
         // virtual 36: its fader +0xBC), its words on their own times. (Nor is it drawn under the Race Monitor.)
         const bool monitor_up = monitor_ && race_->watched() && !race_->replaying();
         const bool license_fading = is_license(sequence_) && !prologue_hud_ && results_shown();
+        sim::rules::player_abs_off = !app.video().abs;
         if (setup_.hud && !monitor_up && (!results_shown() || !is_license(sequence_) || (prologue_hud_ && license_page()) || license_fading)) {
             if (hud_ && hud_->ready()) {
                 hud_state_.gt7 = app.video().race_display == settings::RaceDisplay::Gt7;

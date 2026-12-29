@@ -111,6 +111,7 @@ struct Video {
     // than the disc's) drawn 4/3 wider about their middles, in their shape (app/picture_shape.h); the pages and everything else as they are.
     Stretch stretch_16_9 = Stretch::Automatic;
     RaceDisplay race_display = RaceDisplay::Original; // (taken at each picture)
+    bool abs = true; // the player's anti-lock brakes
     std::string race_display_mod; // (Mod: the HUD, race::ModHud::id; else empty)
     bool wide_menus = true; // the game's menus reach the sides of a picture wider than 4:3 (menu/wide_page.h); off: 4:3 in its middle
     bool quick_loading = true; // the loading pages: quick (a short dip to black) or the original's

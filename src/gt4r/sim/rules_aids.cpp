@@ -312,6 +312,7 @@ void brakes(ex::Car& c, AidExtra& x, const TireExtra& t, const WheelLayout& l, c
         for (size_t k = 0; k < 4; ++k) x.ascc_mark[k] = s.cap_mul[k] == kOne && s.brake_mul[k] == kOne && s.brake_add[k] == k0 ? 0 : 1;
     apply_shares(c, l, s, cap);
     // The ABS.
+    if (player_abs_off && c.driver_kind == 0) return;
     for (int w = 0; w < count(l); ++w) {
         ex::Wheel& wh = c.w[size_t(w)];
         const size_t axle = axle_of(l, w) & 1;

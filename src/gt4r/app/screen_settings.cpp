@@ -397,6 +397,7 @@ private:
                 });
             });
         }
+        rows_.choice("ABS (your car)", {"On", "Off"}, !v.abs, [set](size_t i) { set([&](auto& n) { n.abs = i == 0; }); });
         rows_.choice("Frame rate counter", {"Hidden", "Shown"}, v.show_fps, [set](size_t i) { set([&](auto& n) { n.show_fps = i == 1; }); });
         rows_.slider("Gamma", v.gamma, gt3r::render::kGammaMin, gt3r::render::kGammaMax, gt3r::render::kGammaStep,
                      [](float g) {

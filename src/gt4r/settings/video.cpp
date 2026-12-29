@@ -65,6 +65,7 @@ Video Video::load(const gt3r::IniDocument& c) {
     v.frame_rate_target = gt3r::render::frame_rate_target_setting(c, false);
     v.thermal = gt3r::to_lower(gt3r::trim(c.get(kSection, "thermal").value_or("auto"))) != "off";
     v.show_fps = flag(c, "show_fps", v.show_fps);
+    v.abs = gt3r::to_lower(c.get(kSection, "abs").value_or("on")) != "off";
     {
         const std::string text = c.get(kSection, "race_display").value_or("original");
         const std::string_view word = gt3r::trim(text);
@@ -130,6 +131,7 @@ void Video::save(gt3r::IniDocument& c) const {
     }
     if (thermal != was.thermal) c.set(kSection, "thermal", thermal ? "auto" : "off");
     on_off("show_fps", show_fps, was.show_fps);
+    if (abs != was.abs) c.set(kSection, "abs", abs ? "on" : "off");
     if (race_display != was.race_display || race_display_mod != was.race_display_mod)
         c.set(kSection, "race_display", race_display == RaceDisplay::Mod ? "mod:" + race_display_mod : race_display == RaceDisplay::Gt7 ? "gt7" : "original");
     on_off("fps_resolution", fps_resolution, was.fps_resolution);
