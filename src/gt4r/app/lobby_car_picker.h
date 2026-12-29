@@ -67,6 +67,7 @@ private:
     void find();
     void sort_by_speed(std::vector<Entry>& cars, bool fastest_first);
     float speed_of(const CarCatalog::Car* c);
+    size_t eligible_count() const;
     int paint_of(const std::string& label) const;
     bool favorite(const std::string& label) const;
     std::string garage_key(int at) const;

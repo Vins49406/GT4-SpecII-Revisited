@@ -1488,6 +1488,7 @@ private:
         options.favorites = rt_.game().favorite_cars;
         options.now = {cpu_choices_[size_t(i)].label, cpu_choices_[size_t(i)].paint};
         options.allowed = [](const CarCatalog::Car& c) { return net::lobby().patch_problem(c.label).empty(); };
+        options.eligible = [this](const CarCatalog::Car& c) { return car_eligible(c, false); };
         options.keep_open = [](App&) {
             net::Lobby& l = net::lobby();
             l.poll();
@@ -2174,6 +2175,44 @@ private:
         if (!cars_ || label.empty() || !cars_->find(label)) return nullptr;
         return &cars_->paints(label);
     }
+    // A disc car the Eligible cars tab lists: this machine can use it, and as sold it meets the
+    // host's power and tire rules. A player's car also meets the favorites rule. A CPU car does not:
+    // the favorites rule is each player's. Tires count when the car can be put on an allowed kind,
+    // because choosing it moves an arcade car onto one.
+    bool car_eligible(const CarCatalog::Car& car, bool player, const std::set<std::string>* favorites = nullptr) const {
+        net::Lobby& l = net::lobby();
+        if (!l.patch_problem(car.label).empty()) return false;
+        const net::LobbyLimits& limits = l.host_member().limits;
+        if (player && !limits.any_car && (!favorites || !favorites->count(car.label))) return false;
+        net::CarChoice choice;
+        choice.label = car.label;
+        if (limits.max_power) {
+            float ps = l.power_of ? l.power_of(choice) : 0.0f;
+            if (ps <= 0.0f && cars_) ps = float(cars_->display_ps(car.label));
+            if (int(ps) > int(limits.max_power)) return false;
+        }
+        if ((limits.tires & net::kAllTires) != net::kAllTires) {
+            bool ok = false;
+            if (l.tire_choices)
+                for (int k : l.tire_choices(choice))
+                    if (k >= 0 && k < net::kTireKinds && ((limits.tires >> k) & 1)) ok = true;
+            if (!ok && l.tires_of) ok = tires_allowed(l.tires_of(choice), limits.tires);
+            if (!ok) return false;
+        }
+        if (l.check_car) {
+            // The builder's own refusal (a car this disc cannot build), with the tires the lobby would fit.
+            if ((limits.tires & net::kAllTires) != net::kAllTires && l.tire_choices) {
+                for (int k : l.tire_choices(choice))
+                    if (k >= 0 && k < net::kTireKinds && ((limits.tires >> k) & 1)) {
+                        choice.tire = k;
+                        break;
+                    }
+            }
+            if (l.digest_car) choice.digest = l.digest_car(choice);
+            if (const std::string why = l.check_car(choice, limits); !why.empty()) return false;
+        }
+        return true;
+    }
     // The garage's cars the host lets race (their places in garage_).
     std::vector<int> usable_garage() const {
         std::vector<int> out;
@@ -2207,6 +2246,7 @@ private:
         const bool any = net::lobby().host_member().limits.any_car;
         std::set<std::string> favorites(favorites_.begin(), favorites_.end());
         o.allowed = [any, favorites](const CarCatalog::Car& c) { return (any || favorites.count(c.label) > 0) && net::lobby().patch_problem(c.label).empty(); };
+        o.eligible = [this, favorites](const CarCatalog::Car& c) { return car_eligible(c, true, &favorites); };
         o.keep_open = [](App&) {
             net::Lobby& l = net::lobby();
             l.poll();
