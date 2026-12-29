@@ -21,6 +21,7 @@
 #include "sim/exact/race_inputs.h"
 #include "sim/exact/start.h"
 
+#include <bit>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -281,6 +282,31 @@ Session::Session(db::SpecDb& db, const Program& program, std::shared_ptr<const c
         if (gt4_rules_) setup(i, at, kind, e.start_speed, e.fuel, e.line_start ? &*e.line_start : nullptr, e.control, e.driver, e.line_start ? e.line_start->open_throttle : e.open_throttle);
         else place(i, at, !e.line_start, e.line_start ? e.line_start->hint : -1, e.line_start ? &e.line_start->heading : nullptr);
         publish(i);
+    }
+    // Ours: balance of performance: a computer car's engine scaled so its power for its mass is near the player's
+    // (within 0.65 .. 1.5 of its own). Gran Turismo 4's rules only.
+    if (gt4_rules_) {
+        const auto power_to_mass = [&](size_t i) {
+            const auto& t = gx_[i].drive.e.torque;
+            float best = 0;
+            for (s32 k = 0; k < t.n && k < 24; ++k) best = std::max(best, t.x[size_t(k)].host() * t.y[size_t(k)].host());
+            const float mass = gx_[i].chassis.mass.host();
+            return mass > 0 ? best / mass : 0.0f;
+        };
+        size_t mine = entries.size();
+        for (size_t i = 0; i < entries.size() && i < cars_.size(); ++i)
+            if (entries[i].control != 2) {
+                mine = i;
+                break;
+            }
+        if (const float want = mine < entries.size() ? power_to_mass(mine) : 0.0f; want > 0)
+            for (size_t i = 0; i < entries.size() && i < cars_.size(); ++i) {
+                const float has = entries[i].control == 2 ? power_to_mass(i) : 0.0f;
+                if (!(has > 0)) continue;
+                const float scale = std::clamp(want / has, 0.65f, 1.5f);
+                auto& t = gx_[i].drive.e.torque;
+                for (s32 k = 0; k < t.n && k < 24; ++k) t.y[size_t(k)] = F::raw(std::bit_cast<u32>(t.y[size_t(k)].host() * scale));
+            }
     }
     // The collision bodies (0x45B978: an octagon from the body's extents, the mass and the yaw inertia).
     walls_ = std::make_shared<collide::Walls>(*road_, *ground_);
