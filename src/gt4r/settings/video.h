@@ -45,6 +45,7 @@
 //   draw_distance = original ; original: the game's visibility lists and far plane | unlimited: full course scenery (proxies filtered)
 //   showroom_wheels = on     ; on: cars up close in races get the car menus' rims and tires (phones and tablets: off)
 
+#include "gt4r/sim/player_tune.h"
 #include "platform/aspect.h"
 #include "render/car_reflections.h"
 #include "render/detail_budget.h"
@@ -112,6 +113,8 @@ struct Video {
     Stretch stretch_16_9 = Stretch::Automatic;
     RaceDisplay race_display = RaceDisplay::Original; // (taken at each picture)
     bool abs = true; // the player's anti-lock brakes
+    bool sim_physics = false;                       // sim/player_tune.h
+    std::array<int, sim::rules::kTunes> tune{};
     std::string race_display_mod; // (Mod: the HUD, race::ModHud::id; else empty)
     bool wide_menus = true; // the game's menus reach the sides of a picture wider than 4:3 (menu/wide_page.h); off: 4:3 in its middle
     bool quick_loading = true; // the loading pages: quick (a short dip to black) or the original's

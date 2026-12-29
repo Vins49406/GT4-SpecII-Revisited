@@ -9,6 +9,7 @@
 #include "gt4r/sim/rules_wheels.h"
 #include "gt4r/sim/rules_build.h"
 #include "gt4r/sim/rules_start.h"
+#include "gt4r/sim/player_tune.h"
 
 #include "base/ee_math.h"
 #include "gt4r/disc/disc.h"
@@ -308,6 +309,7 @@ Session::Session(db::SpecDb& db, const Program& program, std::shared_ptr<const c
                 for (s32 k = 0; k < t.n && k < 24; ++k) t.y[size_t(k)] = F::raw(std::bit_cast<u32>(t.y[size_t(k)].host() * scale));
             }
     }
+    if (gt4_rules_) apply_tune(entries);
     // The collision bodies (0x45B978: an octagon from the body's extents, the mass and the yaw inertia).
     walls_ = std::make_shared<collide::Walls>(*road_, *ground_);
     bodies_.resize(cars_.size());
@@ -367,6 +369,52 @@ rules::PoseHooks Session::pose_hooks() {
         return ground_->distance_along(to_course(c.pos), v) ? F(v) : F();
     };
     return h;
+}
+
+// Ours: the sharper physics for every car, then the player's extra set-up (player_tune.h).
+void Session::apply_tune(std::span<const Entry> entries) {
+    for (size_t i = 0; i < entries.size() && i < cars_.size(); ++i) {
+        ex::Car& c = cars_[i];
+        sim::Extra& g = gx_[i];
+        const F one = F::raw(0x3F800000);
+        const auto scale = [](F& v, float k) { v = v * F(k); };
+        if (rules::sim_physics) {
+            scale(c.p.lat_transfer, 1.2f), scale(c.p.long_transfer, 1.2f);
+            for (size_t a = 0; a < 2; ++a) {
+                scale(c.p.pitch_tire[a], 1.2f), scale(c.p.pitch_lever[a], 1.1f), scale(c.p.roll_lever[a], 1.15f);
+                scale(c.p.susp[a].bump_damping, 0.85f);
+                scale(c.p.downforce_coef[a], 1.15f);
+            }
+            scale(c.p.drag_coef, 1.12f);
+            scale(c.p.yaw_inertia, 0.93f);
+            c.p.inv_yaw_inertia = one / c.p.yaw_inertia;
+            // (surfaces already slippery beside the tyre's best: more so; 11 is the wear's floor)
+            for (auto& tyre : c.p.tire) {
+                float best = 0;
+                for (size_t k = 0; k < 16; ++k)
+                    if (k != 11) best = std::max(best, tyre.mu[k].host());
+                for (size_t k = 0; k < 16; ++k)
+                    if (k != 11 && tyre.mu[k].host() < 0.9f * best) scale(tyre.mu[k], 0.85f);
+            }
+        }
+        if (entries[i].control != 0) continue;
+        if (rules::sim_physics) g.aids.own.on = {}; // (no stability control)
+        const auto& t = rules::player_tune;
+        for (size_t a = 0; a < 2; ++a) {
+            ex::Suspension& s = c.p.susp[a];
+            s.bump_limit = s.x_static + (s.bump_limit - s.x_static) * F(1.0f + 0.15f * float(t[rules::kBumpStop]));
+            scale(c.p.brake_torque[a], 1.0f + 0.08f * float(t[rules::kBrakePressure]));
+            scale(g.aids.slip_scale[a], 1.0f - 0.18f * float(t[rules::kAbsLevel]));
+        }
+        scale(c.p.steer_camber, 1.0f + 0.25f * float(t[rules::kCaster]));
+        const float map = t[rules::kEngineMap] < 0 ? 0.9f : t[rules::kEngineMap] > 0 ? 1.05f : 1.0f;
+        for (auto& v : g.drive.e.torque.y) scale(v, map);
+        const float quick = 1.0f + 0.12f * float(t[rules::kSteering]);
+        for (auto* lock : {&g.input.lock_pad, &g.input.lock_wheel, &g.input.lock_loose})
+            for (auto& v : lock->y) scale(v, quick);
+        if (const int load = t[rules::kFuelLoad]; load > 0 && g.drive.fuel.capacity.host() > 0)
+            set_fuel(i, g.drive.fuel.capacity * F(0.25f * float(load)));
+    }
 }
 
 // Gran Turismo 4's set-up of a car on its start place (0x363B10 from the converter on, rules::car_setup).
@@ -925,6 +973,10 @@ void Session::step_once(std::span<const race::CarInput> inputs, const Decider& d
             x.prev_buttons = buttons;
             f.shift = gt3r::s8(pressed & 1 ? 1 : pressed & 2 ? -1 : 0);
         }
+        if (!in.computer && rules::player_tune[rules::kThrottle] != 0 && f.throttle > 0) { // (ours: the pedal's curve)
+            const float k = rules::player_tune[rules::kThrottle] < 0 ? 1.6f : 0.65f;
+            f.throttle = decltype(f.throttle)(std::lround(std::pow(std::clamp(float(f.throttle) / 4096.0f, 0.0f, 1.0f), k) * 4096.0f));
+        }
         // A computer driver's outputs into the controls as the program's drivers write them (0x464F38).
         auto computer_outputs = [&] {
             if (!prologue_) c.full_throttle = 1; // (Prologue's: pad_watched)
@@ -1034,10 +1086,31 @@ void Session::step_once(std::span<const race::CarInput> inputs, const Decider& d
             if (r.penalty) --prologue_feel_[i].penalty; // (0x3C5FE8)
             prologue::aids(c, prologue_cars_[i], prologue_aids_, r, race_.aids);
         }
+        // Ours: the player's brake pads: their bite, and the fade past their heat.
+        const bool own_brakes = gt4_rules_ && !in.computer && c.driver_kind == 0;
+        if (own_brakes && (rules::player_tune[rules::kBrakePads] != 0 || rules::sim_physics)) {
+            const int pad = std::clamp(rules::player_tune[rules::kBrakePads], -1, 1);
+            const float starts = 0.55f + 0.2f * float(pad);
+            for (auto& w : c.w) {
+                const float heat = w.brake_heat.host();
+                float bite = pad < 0 ? 0.95f : pad > 0 ? (heat < 0.1f ? 0.95f : 1.06f) : 1.0f;
+                bite *= 1.0f - 0.6f * std::max(0.0f, heat - starts);
+                w.brake = w.brake * F(bite);
+            }
+        }
+        std::array<float, 4> heat_before{};
+        for (size_t w = 0; w < 4; ++w) heat_before[w] = c.w[w].brake_heat.host();
         if (gt4_rules_) rules::dynamics(c, gx_[i], layouts_[i], tables_, grip);
         else prologue::dynamics(c, prologue_cars_[i], race_.statics, race_.gears, race_.class_grip, *prologue_);
         if (gt4_rules_) rules::brake_heat(c, layouts_[i], tables_.brake_heat, gx_[i].drive.d.tire_radius);
         else prologue::brake_heat(c, prologue_cars_[i].layout, prologue_->brake_heat); // (0x3B3810)
+        if (own_brakes && rules::player_tune[rules::kBrakeCooling] != 0) { // (ours: faster or slower to cool, slower or faster to heat)
+            const float k = float(rules::player_tune[rules::kBrakeCooling]);
+            for (size_t w = 0; w < 4; ++w) {
+                const float d = c.w[w].brake_heat.host() - heat_before[w];
+                c.w[w].brake_heat = F(std::clamp(heat_before[w] + d * (d < 0 ? 1.0f + 0.3f * k : 1.0f - 0.15f * k), 0.0f, 1.0f));
+            }
+        }
         if (prologue_) prologue::clear_hit(c); // phase 12 (0x3B9280)
         if (gt4_rules_) rules::clear_hit(gx_[i].phases); // phase 12 (0x350308)
     }

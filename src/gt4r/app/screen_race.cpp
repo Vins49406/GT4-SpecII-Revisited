@@ -3959,6 +3959,7 @@ public:
     // Ours: the player's adjustment of the view he drives in (RaceExtras::pov), and which of the two the view takes.
     const RaceExtras::Pov* povs = nullptr;
     bool board_view = false;
+    float push_side = 0, push_back = 0; // (the driver's head under the car's acceleration, simulation physics)
 
     void render(Ui& ui, const SDL_FRect& rect, bool look_back, bool stereo = false) {
         std::span<const race::CarState> cars = shown();
@@ -4474,7 +4475,11 @@ public:
         // Ours: the player's adjustment of the view he drives in.
         if (!replaying_ && !demonstrating() && !menu_scene_ && view == mount_ && !start_camera_.active()) {
             board_view = pose.on_board;
-            if (povs) RaceExtras::apply(povs[board_view], pose.eye, pose.view, pose.fov);
+            if (povs) {
+                RaceExtras::Pov p = povs[board_view];
+                if (board_view) p.side += push_side, p.forward -= push_back;
+                RaceExtras::apply(p, pose.eye, pose.view, pose.fov);
+            }
         }
         if (setup_.eye) {
             const std::array<float, 9>& e = *setup_.eye;
@@ -6457,6 +6462,7 @@ public:
         render_race(app, ui);
         // Ours: the race's own buttons over it all.
         extras_.draw(ui, playing(), app.video().abs, hud_state_.hybrid, hud_state_.hybrid_store, race_ && race_->board_view);
+        if (playing() && sim::rules::sim_physics && !extras_.clean) extras_.draw_g(ui);
     }
 
     void render_race(App& app, Ui& ui) {
@@ -6568,6 +6574,15 @@ public:
         sim::rules::player_abs_off = !app.video().abs;
         if (!extras_loaded_) extras_.load(app.config()), extras_loaded_ = true;
         if (race_) race_->povs = extras_.pov;
+        if (playing() && !race_->shown().empty()) {
+            const race::CarState& me = race_->shown()[0];
+            extras_.motion({me.velocity.x, me.velocity.y, me.velocity.z}, {me.right.x, me.right.y, me.right.z}, {me.forward.x, me.forward.y, me.forward.z});
+        }
+        if (race_) {
+            const bool push = sim::rules::sim_physics && playing();
+            race_->push_side = push ? std::clamp(-extras_.g_side * 0.02f, -0.05f, 0.05f) : 0;
+            race_->push_back = push ? std::clamp(extras_.g_long * 0.025f, -0.06f, 0.06f) : 0;
+        }
         if (playing() && !race_->shown().empty()) extras_.gear(race_->shown()[0].gear, app.audio().sfx_volume());
         else extras_.forget_gear();
         if (setup_.hud && !(extras_.clean && playing()) && !monitor_up && (!results_shown() || !is_license(sequence_) || (prologue_hud_ && license_page()) || license_fading)) {

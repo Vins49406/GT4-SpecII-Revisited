@@ -27,6 +27,7 @@ public:
     enum class Press { None, Abs, Saved };
 
     Pov pov[2]; // [0] a chase view, [1] a place on the car
+    float g_side = 0, g_long = 0; // the car's acceleration (g): to the right, forward
     bool clean = false, panel = false, boost = false;
 
     ~RaceExtras() {
@@ -92,6 +93,34 @@ public:
             return Press::Saved;
         }
         return Press::None;
+    }
+
+    // The car's velocity this frame and its axes: the acceleration on it.
+    void motion(const gt3r::render::Vec3& velocity, const gt3r::render::Vec3& right, const gt3r::render::Vec3& forward) {
+        const Uint64 now = SDL_GetTicks();
+        const Uint64 ms = now - at_;
+        if (at_ != 0 && ms < 50) return;
+        if (at_ != 0 && ms < 500) {
+            const float k = 1000.0f / (float(ms) * 9.81f);
+            const float ax = (velocity.x - was_.x) * k, ay = (velocity.y - was_.y) * k, az = (velocity.z - was_.z) * k;
+            const float side = ax * right.x + ay * right.y + az * right.z, ahead = ax * forward.x + ay * forward.y + az * forward.z;
+            g_side += (std::clamp(side, -4.0f, 4.0f) - g_side) * 0.35f;
+            g_long += (std::clamp(ahead, -4.0f, 4.0f) - g_long) * 0.35f;
+        } else g_side = g_long = 0;
+        at_ = now, was_ = velocity;
+    }
+
+    // The G-force meter: the dot is pushed as the driver is.
+    void draw_g(gt3r::Ui& ui) const {
+        const float x = ui.width() - 50, y = 240;
+        ui.fill_round(x, y, 44, 44, 22, gt3r::Color{0, 0, 0, 150});
+        ui.fill(x + 6, y + 22, 32, 1, gt3r::Color{255, 255, 255, 60});
+        ui.fill(x + 22, y + 6, 1, 32, gt3r::Color{255, 255, 255, 60});
+        const float dx = std::clamp(-g_side / 2, -1.0f, 1.0f) * 17, dy = std::clamp(g_long / 2, -1.0f, 1.0f) * 17;
+        ui.fill_round(x + 19 + dx, y + 19 + dy, 6, 6, 3, gt3r::Color{255, 70, 50, 255});
+        char v[16];
+        std::snprintf(v, sizeof v, "%.1fG", double(std::sqrt(g_side * g_side + g_long * g_long)));
+        ui.text_center_in(x, 44, y + 47, v, gt3r::Color{255, 255, 255, 235});
     }
 
     // Lays the buttons out for this frame and draws them.
@@ -186,6 +215,8 @@ private:
     SDL_FingerID boost_finger_ = 0;
     SDL_AudioStream* stream_ = nullptr;
     int gear_ = 0;
+    Uint64 at_ = 0;
+    gt3r::render::Vec3 was_{};
 };
 
 } // namespace gt4r
