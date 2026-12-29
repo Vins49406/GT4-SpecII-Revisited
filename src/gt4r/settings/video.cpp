@@ -5,6 +5,7 @@
 #include "render/device_test.h"
 #include "render/gamma_pass.h"
 
+#include <cstdlib>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -69,7 +70,8 @@ Video Video::load(const gt3r::IniDocument& c) {
     v.sim_physics = gt3r::to_lower(c.get(kSection, "physics").value_or("original")) == "simulation";
     for (int i = 0; i < sim::rules::kTunes; ++i)
         v.tune[size_t(i)] = std::clamp(std::atoi(c.get(kSection, "tune" + std::to_string(i)).value_or("0").c_str()), -2, 4);
-    sim::rules::sim_physics = v.sim_physics, sim::rules::player_tune = v.tune;
+    v.ai_level = std::clamp(std::atoi(c.get(kSection, "ai_level").value_or("0").c_str()), -1, 1);
+    sim::rules::sim_physics = v.sim_physics, sim::rules::player_tune = v.tune, sim::rules::ai_level = v.ai_level;
     {
         const std::string text = c.get(kSection, "race_display").value_or("original");
         const std::string_view word = gt3r::trim(text);
@@ -139,7 +141,8 @@ void Video::save(gt3r::IniDocument& c) const {
     if (sim_physics != was.sim_physics) c.set(kSection, "physics", sim_physics ? "simulation" : "original");
     for (int i = 0; i < sim::rules::kTunes; ++i)
         if (tune[size_t(i)] != was.tune[size_t(i)]) c.set(kSection, "tune" + std::to_string(i), std::to_string(tune[size_t(i)]));
-    sim::rules::sim_physics = sim_physics, sim::rules::player_tune = tune;
+    if (ai_level != was.ai_level) c.set(kSection, "ai_level", std::to_string(ai_level));
+    sim::rules::sim_physics = sim_physics, sim::rules::player_tune = tune, sim::rules::ai_level = ai_level;
     if (race_display != was.race_display || race_display_mod != was.race_display_mod)
         c.set(kSection, "race_display", race_display == RaceDisplay::Mod ? "mod:" + race_display_mod : race_display == RaceDisplay::Gt7 ? "gt7" : "original");
     on_off("fps_resolution", fps_resolution, was.fps_resolution);

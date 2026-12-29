@@ -1,3 +1,4 @@
+#include "gt4r/sim/player_tune.h"
 #include "gt4r/app/race_world.h"
 #include "gt4r/app/world_record.h"
 
@@ -761,7 +762,7 @@ void RaceWorld::build_simulation() {
                 // whose row's +0x14 is 0, a loose course and in a run alone, 0x3F7058 a training's and a mission's); a run
                 // without laps (practice, a free run) runs on the free-run conductor, whose rule block holds 0 there (the
                 // original's Practice state); an endurance race of a time limit has no laps and counts it.
-                entries[i].fuel = setup_.event_row.size() > 0x43 && (setup_.event_row[0x43] != 0 || race::row_time_limit_ms(setup_.event_row) > 0) &&
+                entries[i].fuel = setup_.event_row.size() > 0x43 && (setup_.event_row[0x43] != 0 || race::row_time_limit_ms(setup_.event_row) > 0 || sim::rules::sim_physics) && // (ours: always, in the simulation)
                                   setup_.conductor == race::Conductor::Other &&
                                   !setup_.pace.solo && race::course_start(*app_.db(), setup_.course).fuel;
             }
@@ -801,6 +802,11 @@ void RaceWorld::build_simulation() {
                 sim::rules::event_wear_bytes(setup_.event_row.data(), rule_block);
                 // (vf26 sets the wear's rules on a course that counts fuel alone)
                 if (!race::course_start(*app_.db(), setup_.course).fuel && !app_.db()->prologue()) std::memset(rule_block, 0, sizeof rule_block);
+                // Ours: the simulation's tires wear in a race whose event has none.
+                if (sim::rules::sim_physics && rule_block[0x2C] == 0 && !entries.empty() && entries[0].fuel) {
+                    const std::array<u8, 9> wear = net::lan_wear(program, 1);
+                    std::copy(wear.begin(), wear.end(), rule_block + 0x2C);
+                }
                 session_->set_wear_rules(rule_block, !session_->loose(), program);
             }
             if (setup_.lan_wear >= 0) { // (a battle between machines: 0x354F30 in place of the event's)
@@ -820,6 +826,19 @@ void RaceWorld::build_simulation() {
                 try {
                     sim::ai::Pace pace = setup_.pace;
                     const WorldEntry& first = !overrides_.empty() && overrides_[0] ? *overrides_[0] : setup_.entries[0];
+                    { // Ours: the AI level, and in the simulation a more careful driver and no catching-up help.
+                        const int level = std::clamp(sim::rules::ai_level, -1, 1);
+                        int throttle = level < 0 ? 92 : 100, brake = level < 0 ? 90 : level > 0 ? 104 : 100, corner = level < 0 ? 95 : level > 0 ? 103 : 100;
+                        if (sim::rules::sim_physics) {
+                            brake = brake * 95 / 100, corner = corner * 97 / 100;
+                            pace.band_mode = pace.slow_pct = pace.fast_pct = 0;
+                            pace.slow = pace.fast = 0;
+                        }
+                        const auto share = [](u8& v, int pct) {
+                            if (pct != 100) v = u8(std::clamp((v ? int(v) : 100) * pct / 100, 1, 255));
+                        };
+                        for (size_t k = 0; k < 4; ++k) share(pace.throttle[k], throttle), share(pace.brake[k], brake), share(pace.corner[k], corner);
+                    }
                     pace.start_speed = u8(std::lround(std::clamp(first.start_speed * 3.6f, 0.0f, 255.0f)));
                     const race::CourseStart cs = race::course_start(*app_.db(), setup_.course);
                     pace.strip = cs.strip, pace.start_look = u8(std::max(0, race::start_code_digit(cs.code, 3)));

@@ -399,6 +399,7 @@ private:
         }
         rows_.choice("ABS (your car)", {"On", "Off"}, !v.abs, [set](size_t i) { set([&](auto& n) { n.abs = i == 0; }); });
         rows_.choice("Driving physics", {"Original", "Simulation"}, v.sim_physics, [set](size_t i) { set([&](auto& n) { n.sim_physics = i == 1; }); });
+        rows_.choice("AI level", {"Easy", "Balanced", "Hard"}, size_t(v.ai_level + 1), [set](size_t i) { set([&](auto& n) { n.ai_level = int(i) - 1; }); });
         {
             namespace r = sim::rules;
             // (the value of the first choice: the others count up from it)

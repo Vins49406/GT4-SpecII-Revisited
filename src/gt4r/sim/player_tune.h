@@ -11,5 +11,7 @@ enum Tune { kCaster, kBumpStop, kBrakePressure, kBrakePads, kBrakeCooling, kEngi
 inline std::array<int, kTunes> player_tune{};
 // Every car: the sharper physics.
 inline bool sim_physics = false;
+// The computer drivers' level: -1 easy, 0 balanced, 1 hard.
+inline int ai_level = 0;
 
 } // namespace gt4r::sim::rules

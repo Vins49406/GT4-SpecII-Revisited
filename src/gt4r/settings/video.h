@@ -114,6 +114,7 @@ struct Video {
     RaceDisplay race_display = RaceDisplay::Original; // (taken at each picture)
     bool abs = true; // the player's anti-lock brakes
     bool sim_physics = false;                       // sim/player_tune.h
+    int ai_level = 0;
     std::array<int, sim::rules::kTunes> tune{};
     std::string race_display_mod; // (Mod: the HUD, race::ModHud::id; else empty)
     bool wide_menus = true; // the game's menus reach the sides of a picture wider than 4:3 (menu/wide_page.h); off: 4:3 in its middle

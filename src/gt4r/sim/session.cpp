@@ -180,7 +180,7 @@ Session::Session(db::SpecDb& db, const Program& program, std::shared_ptr<const c
     // What the aids read of the race: the course's category (0x34C998: dirt 1, snow 2), no speed caps, the lap.
     aid_race_.course_kind = course_kind_ == 2 ? 1 : course_kind_ == 3 ? 2 : 0;
     aid_race_.lap_length = F(road_->length);
-    if (gt4_ready_) tables_.bumps = rules::bump_tables(program, aid_race_.course_kind);
+    if (gt4_ready_) { tables_.bumps = rules::bump_tables(program, aid_race_.course_kind); rougher(); }
     driver_aids_.assign(entries.size(), std::nullopt);
     mail_.assign(entries.size(), {});
     if (gt4_ready_) mood_tables_ = rules::mood_tables(program);
@@ -369,6 +369,12 @@ rules::PoseHooks Session::pose_hooks() {
         return ground_->distance_along(to_course(c.pos), v) ? F(v) : F();
     };
     return h;
+}
+
+// Ours: kerbs and rough surfaces felt more in the simulation.
+void Session::rougher() {
+    if (rules::sim_physics)
+        for (auto& a : tables_.bumps.amp) a = a * F(1.35f);
 }
 
 // Ours: the sharper physics for every car, then the player's extra set-up (player_tune.h).
@@ -617,7 +623,7 @@ void Session::set_course_kind(const Program& program, u8 kind) {
     // (0x34C998: the category the aids and the bump tables go by: dirt 1, snow 2, else 0)
     const u8 category = kind == 2 ? 1 : kind == 3 ? 2 : 0;
     aid_race_.course_kind = category;
-    if (gt4_ready_) tables_.bumps = rules::bump_tables(program, category);
+    if (gt4_ready_) { tables_.bumps = rules::bump_tables(program, category); rougher(); }
 }
 
 void Session::set_line_heading(size_t car, F heading, std::optional<u8> mode) {

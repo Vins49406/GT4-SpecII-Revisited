@@ -18,8 +18,8 @@
 // championship, license, mission, time_trial, freerun, practice, machinetest), `race=<label>` its event; `language=<code>`
 // the race display's language (JP, US, GB, ...: as the game's options give it, with their speed unit).
 
-#include "sim/rules_aids.h"
-#include "app/race_extras.h"
+#include "gt4r/sim/rules_aids.h"
+#include "gt4r/app/race_extras.h"
 #include "app/replay_scrubber.h"
 #include "app/replay_timeline.h"
 #include "race/replay_scrub.h"
