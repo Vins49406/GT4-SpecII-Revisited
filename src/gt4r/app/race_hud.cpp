@@ -799,7 +799,8 @@ struct RaceHud::Impl {
         set(V::SideForce, s.lateral_g), set(V::Boost, s.boost), set(V::Fuel, s.fuel), set(V::Nitrous, s.nitrous.value_or(0));
         set(V::Place, float(s.place)), set(V::Cars, float(s.field_size)), set(V::Lap, float(s.lap)), set(V::Laps, float(s.laps));
         set(V::Turbo, s.turbo), set(V::HasNitrous, s.nitrous.has_value()), set(V::HasFuel, s.fuel_on), set(V::HasTires, s.tires_on);
-        set(V::Manual, s.manual), set(V::HasClutch, s.clutch_shown), set(V::ShiftLamp, s.shift_lamp);
+        set(V::Manual, s.manual), set(V::AbsOn, s.abs_on), set(V::AbsWork, s.abs_work), set(V::TireFl, s.tire_left[0]), set(V::TireFr, s.tire_left[1]),
+        set(V::TireRl, s.tire_left[2]), set(V::TireRr, s.tire_left[3]), set(V::HasClutch, s.clutch_shown), set(V::ShiftLamp, s.shift_lamp);
         set(V::Asm, s.signs[0] > 0), set(V::BrakeSign, s.signs[1] > 0), set(V::OilSign, s.signs[2] > 0);
         set(V::Driver, s.driver_view), set(V::Chase, !s.driver_view), set(V::Touch, !s.touch_controls.empty()), set(V::Mph, mph);
         set(V::Online, !s.letters.empty()), set(V::LongRace, s.total_display), set(V::Leader, s.place == 1);

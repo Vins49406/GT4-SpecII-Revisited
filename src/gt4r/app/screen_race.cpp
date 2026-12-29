@@ -19,6 +19,7 @@
 // the race display's language (JP, US, GB, ...: as the game's options give it, with their speed unit).
 
 #include "sim/rules_aids.h"
+#include "app/race_extras.h"
 #include "app/replay_scrubber.h"
 #include "app/replay_timeline.h"
 #include "race/replay_scrub.h"
@@ -3596,6 +3597,7 @@ public:
         h.clutch_shown = clutch_shown_ && shown_car == 0 && !watched_ && !h.replay;
         h.clutch = h.clutch_shown ? clutch_throw_ : 0.0f;
         h.manual = !setup_.player.automatic;
+        h.abs_on = !sim::rules::player_abs_off, h.abs_work = !replaying_ && sim::rules::player_abs_working;
         h.fuel_on = world_->counts_fuel() && !world_->course().road().gtrw && shown_car == 0 && !spectating();
         h.fuel = replaying_ ? 1.0f : world_->fuel_share(shown_car);
         // The tire diagram: only in a race that wears its tires (the display's flag), each wheel in the color of its
@@ -3609,6 +3611,7 @@ public:
         if (!replaying_) world_->boost(shown_car, h.turbo, h.boost);
         h.tires_on = !replaying_ && !demo && world_->wears_tires() && own;
         for (int w = 0; w < 4; ++w) h.tire_rgb[w] = h.tires_on ? race::tire_color(world_->tire_level(shown_car, w)) : 0;
+        for (int w = 0; w < 4; ++w) h.tire_left[w] = h.tires_on ? 1.0f - float(std::clamp(world_->tire_level(shown_car, w), 0, 127)) / 127.0f : 1.0f;
         h.pit_command = watched_ && !replaying_ && world_->pit_requested(shown_car);
         h.suggested_gear = replaying_ || watched_ || demo ? -1 : world_->suggested_gear(0);
         h.suggested_blink = h.suggested_gear > 0 && world_->suggested_gear_blinks(0);
@@ -3953,6 +3956,10 @@ public:
     }
 
     // (`stereo`: the race's own picture, which a VR headset may draw in stereo: race_vr.h.)
+    // Ours: the player's adjustment of the view he drives in (RaceExtras::pov), and which of the two the view takes.
+    const RaceExtras::Pov* povs = nullptr;
+    bool board_view = false;
+
     void render(Ui& ui, const SDL_FRect& rect, bool look_back, bool stereo = false) {
         std::span<const race::CarState> cars = shown();
         const bool blend = blend_ < 1 && (!menu_scene_ || preview_) && prev_cars_.size() == cars.size() && !cars.empty();
@@ -4463,6 +4470,11 @@ public:
             if (own && mount != race::DriveCamera::kChase && !high && (size_t(mount) >= mounts.size() || mounts[size_t(mount)].flags == 0)) mount = race::DriveCamera::kInCar; // (a place the car does not have)
             pose = camera_.pose(me, body, mounts, mount, own ? view_.look_back() : leaving < 0 && (look_back || setup_.look_back));
             if (!gt3_road_ && !race::DriveCamera::chase(mount) && !race::DriveCamera::in_car(mount)) pose.fov = race::shown_angle(pose.fov);
+        }
+        // Ours: the player's adjustment of the view he drives in.
+        if (!replaying_ && !demonstrating() && !menu_scene_ && view == mount_ && !start_camera_.active()) {
+            board_view = pose.on_board;
+            if (povs) RaceExtras::apply(povs[board_view], pose.eye, pose.view, pose.fov);
         }
         if (setup_.eye) {
             const std::array<float, 9>& e = *setup_.eye;
@@ -5933,7 +5945,8 @@ public:
         return {.ghost = race_->ghost_to_switch(), .line = race_->line_to_switch(), .ghost_off = race_->ghost_off(), .line_off = race_->line_off()};
     }
     // The pit stop menu's items, tapped before any on-screen control over them.
-    bool takes_touch(float x, float y) const override { return pit_open_ && pit_ && !race_->replaying() && RaceHud::movie_button_at(*pit_, x, y); }
+    bool takes_touch(float x, float y) const override { return extras_.hit(x, y, playing()) || (pit_open_ && pit_ && !race_->replaying() && RaceHud::movie_button_at(*pit_, x, y)); }
+    bool hides_controls() const override { return extras_.clean && playing(); }
     bool touch_top_row() const override { return race_ != nullptr; } // (its display's top corners under the menu layout's buttons)
     // A replay, a demonstration or a Prologue lesson's guide film watched: not a pause, a quick menu, the results or a replay
     // held still, which are used.
@@ -6393,6 +6406,17 @@ public:
 #endif
             return;
         }
+        if (race_) {
+            const RaceExtras::Press press = extras_.event(e, playing(), race_->board_view);
+            if (press == RaceExtras::Press::Abs) {
+                settings::Video v = app.video();
+                v.abs = !v.abs;
+                app.set_video(v);
+            } else if (press == RaceExtras::Press::Saved) {
+                extras_.save(app.config());
+                app.save_config();
+            }
+        }
         if (e.type != SDL_EVENT_WINDOW_FOCUS_LOST || !playing() || online_) return;
         SDL_Window* window = SDL_GetWindowFromID(e.window.windowID);
         if (window && (SDL_GetWindowFlags(window) & SDL_WINDOW_NOT_FOCUSABLE)) return; // (a scripted run's)
@@ -6430,6 +6454,12 @@ public:
     }
 
     void render(App& app, Ui& ui) override {
+        render_race(app, ui);
+        // Ours: the race's own buttons over it all.
+        extras_.draw(ui, playing(), app.video().abs, hud_state_.hybrid, hud_state_.hybrid_store, race_ && race_->board_view);
+    }
+
+    void render_race(App& app, Ui& ui) {
         free_photo_hint_ = {}, export_hint_ = {}; // (drawn again below where they are shown)
         if (!replay_error_.empty()) {
             ui.fill(0, 0, ui.width(), Ui::kHeight, Color{12, 14, 20});
@@ -6536,7 +6566,11 @@ public:
         const bool monitor_up = monitor_ && race_->watched() && !race_->replaying();
         const bool license_fading = is_license(sequence_) && !prologue_hud_ && results_shown();
         sim::rules::player_abs_off = !app.video().abs;
-        if (setup_.hud && !monitor_up && (!results_shown() || !is_license(sequence_) || (prologue_hud_ && license_page()) || license_fading)) {
+        if (!extras_loaded_) extras_.load(app.config()), extras_loaded_ = true;
+        if (race_) race_->povs = extras_.pov;
+        if (playing() && !race_->shown().empty()) extras_.gear(race_->shown()[0].gear, app.audio().sfx_volume());
+        else extras_.forget_gear();
+        if (setup_.hud && !(extras_.clean && playing()) && !monitor_up && (!results_shown() || !is_license(sequence_) || (prologue_hud_ && license_page()) || license_fading)) {
             if (hud_ && hud_->ready()) {
                 hud_state_.gt7 = app.video().race_display == settings::RaceDisplay::Gt7;
                 const race::ModHud* mod_hud = app.chosen_mod_hud();
@@ -9828,6 +9862,8 @@ private:
     std::unique_ptr<PrologueHud> prologue_hud_; // (Prologue's display, when the disc's is not Gran Turismo 4's)
     HudState hud_state_;
     std::string error_;
+    RaceExtras extras_;
+    bool extras_loaded_ = false;
     bool paused_ = false, look_back_ = false, from_menus_ = false;
     bool touch_look_ = false; // a finger on the on-screen controls' open screen looks around (read_controls)
     bool attract_ = false; // a recorded race the title's time-out plays (RaceStart::attract)

@@ -312,6 +312,7 @@ void brakes(ex::Car& c, AidExtra& x, const TireExtra& t, const WheelLayout& l, c
         for (size_t k = 0; k < 4; ++k) x.ascc_mark[k] = s.cap_mul[k] == kOne && s.brake_mul[k] == kOne && s.brake_add[k] == k0 ? 0 : 1;
     apply_shares(c, l, s, cap);
     // The ABS.
+    if (c.driver_kind == 0) player_abs_working = false;
     if (player_abs_off && c.driver_kind == 0) return;
     for (int w = 0; w < count(l); ++w) {
         ex::Wheel& wh = c.w[size_t(w)];
@@ -321,6 +322,7 @@ void brakes(ex::Car& c, AidExtra& x, const TireExtra& t, const WheelLayout& l, c
         F f = peak * (kOne - (wh.slip_ratio - cap[size_t(w)]) * (x.abs_gain[axle] * wh.slip_gain));
         if (f < k0) f = k0;
         else if (kOne < f) f = kOne;
+        if (c.driver_kind == 0 && f < kOne) player_abs_working = true;
         f = f * p;
         wh.brake = f == k0 ? kFloor : f;
     }

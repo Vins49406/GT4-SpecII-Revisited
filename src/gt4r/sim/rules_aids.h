@@ -189,6 +189,9 @@ void apply_shares(ex::Car& c, const WheelLayout& l, const BrakeShares& s, std::a
 // kept at 0.001.
 // The player's ABS switched off ([video] abs = off): a human driver's wheels get the pedal's whole pressure.
 inline bool player_abs_off = false;
+// Whether the human driver's ABS cut a wheel's pressure this step, and whether his hybrid's boost is held.
+inline bool player_abs_working = false;
+inline bool player_boost = false;
 void brakes(ex::Car& c, AidExtra& x, const TireExtra& t, const WheelLayout& l, const AidTables& g, const AidRace& r, const ex::Aids& a,
             bool ascc_enabled);
 // 0x3F9C80 (Prologue's 0x3E18F0 the same): TCS's lateral factor: 1 - a (|x| - b), 1 for |x| under b, 0 past 1 / a more.

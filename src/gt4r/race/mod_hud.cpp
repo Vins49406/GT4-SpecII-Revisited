@@ -36,6 +36,8 @@ constexpr ValueName kValues[] = {
     {"brake_sign", HudValue::BrakeSign, Option::Meter}, {"oil_sign", HudValue::OilSign, Option::Meter}, {"driver", HudValue::Driver, Option::None},
     {"chase", HudValue::Chase, Option::None}, {"touch", HudValue::Touch, Option::None}, {"mph", HudValue::Mph, Option::None},
     {"online", HudValue::Online, Option::None}, {"long_race", HudValue::LongRace, Option::None}, {"leader", HudValue::Leader, Option::None}, {"manual", HudValue::Manual, Option::Meter},
+    {"abs_on", HudValue::AbsOn, Option::Meter}, {"abs_work", HudValue::AbsWork, Option::Meter}, {"tire_fl", HudValue::TireFl, Option::Meter},
+    {"tire_fr", HudValue::TireFr, Option::Meter}, {"tire_rl", HudValue::TireRl, Option::Meter}, {"tire_rr", HudValue::TireRr, Option::Meter},
 };
 static_assert(std::size(kValues) == size_t(HudValue::Count));
 
