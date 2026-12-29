@@ -400,6 +400,20 @@ private:
         rows_.choice("ABS (your car)", {"On", "Off"}, !v.abs, [set](size_t i) { set([&](auto& n) { n.abs = i == 0; }); });
         rows_.choice("Driving physics", {"Original", "Simulation"}, v.sim_physics, [set](size_t i) { set([&](auto& n) { n.sim_physics = i == 1; }); });
         rows_.choice("AI level", {"Easy", "Balanced", "Hard"}, size_t(v.ai_level + 1), [set](size_t i) { set([&](auto& n) { n.ai_level = int(i) - 1; }); });
+        rows_.choice("Night race", {"Off", "On"}, v.night, [set](size_t i) { set([&](auto& n) { n.night = i == 1; }); });
+        rows_.choice("Headlight range", {"Short", "Normal", "Long"}, size_t(v.headlights), [set](size_t i) { set([&](auto& n) { n.headlights = int(i); }); });
+        {
+            static constexpr int kLaps[] = {0, 1, 2, 3, 5, 7, 10, 15, 20, 25, 30, 50, 99};
+            std::vector<std::string> names{"Race's own"};
+            size_t at = 0;
+            for (size_t i = 1; i < std::size(kLaps); ++i) {
+                names.push_back(std::to_string(kLaps[i]));
+                if (kLaps[i] == v.race_laps) at = i;
+            }
+            rows_.choice("Single race laps", names, at, [set](size_t i) { set([&](auto& n) { n.race_laps = kLaps[i]; }); });
+        }
+        rows_.choice("Single race tires (your car)", {"Race's own", "N1", "N2", "N3", "S1", "S2", "S3", "R1", "R2", "R3"}, size_t(v.race_tire),
+                     [set](size_t i) { set([&](auto& n) { n.race_tire = int(i); }); });
         {
             namespace r = sim::rules;
             // (the value of the first choice: the others count up from it)

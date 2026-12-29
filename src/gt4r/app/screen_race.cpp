@@ -8301,7 +8301,14 @@ private:
         if (!menus_ || (sequence_ != "single_race" && sequence_ != "time_trial")) return;
         db::SpecDb* sdb = app_.db();
         menu::QuickWork& w = menu::quick_work(menus_->game());
-        if (!sdb || sdb->prologue() || !app_.disc() || w.get("IsQuickTuned") == 0) return;
+        if (!sdb || sdb->prologue() || !app_.disc()) return;
+        // Ours: the tires chosen in the Settings (a single race; snow keeps its own).
+        if (const int tire = app_.video().race_tire; tire > 0 && sequence_ == "single_race" && setup_.course_kind != 3) {
+            if (!quick_tune_filled_) fill_quick_tune(w);
+            w.set("QuickTuneFrontTireType", tire - 1), w.set("QuickTuneRearTireType", tire - 1);
+            w.set("IsQuickTuned", 1);
+        }
+        if (w.get("IsQuickTuned") == 0) return;
         w.set("IsQuickTuned", 0);
         try {
             const sim::Program program = sim::Program::load(*app_.disc());
@@ -8368,7 +8375,10 @@ private:
 
     // A run of the race: driven (mode 0), watched (1, B-spec) or a demonstration (watched, no result).
     // `shown`: the time trial's and free run's Demonstration (Race::begin_demonstration).
-    int laps_to_run() const { return menus_ ? menu::laps_to_run(menus_->game(), sequence_, setup_.laps) : setup_.laps; }
+    int laps_to_run() const {
+        if (sequence_ == "single_race" && app_.video().race_laps > 0) return app_.video().race_laps; // (ours)
+        return menus_ ? menu::laps_to_run(menus_->game(), sequence_, setup_.laps) : setup_.laps;
+    }
     // The race's menus can change its laps as they open, with the race already made behind them (Spec II's lap option): the
     // race again with those, as Free Qualify makes it again. False when it did not start.
     bool laps_as_asked(App& app) {
