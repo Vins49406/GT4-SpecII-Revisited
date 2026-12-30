@@ -515,14 +515,15 @@ void CarSound::update(const CarSoundState& car, const SoundListener& listener, b
     // Ours: the followed car's gear changes heard in the engine: up, the drive cut for a moment and a crack at the
     // exhaust; down, the revs blipped.
     float shift_rpm = 1.0f, shift_level = 1.0f;
+    bool shift_bang = false;
     if (target && car.live && car.gear > 0 && gear_was_ > 0 && car.gear != gear_was_) {
         const bool up = car.gear > gear_was_;
         shift_steps_ = up ? 14 : -12; // up: 10 steps of cut, then 4 of the engine taking up again
-        // The gear going in: the mod's recording, else one of the exhaust's pops.
+        // The gear going in: the mod's recording. With it, on a car that spits flames, a bang at the exhaust: the flame and
+        // its pop start together below (up: with the throttle open).
         const Effect& own = up ? shift_up_fx_ : shift_down_fx_;
-        random_ = random_ * 1103515245u + 12345u;
         if (own) play_once(own, kShift, g_exhaust, at_exhaust);
-        else play_once(backfire_fx_[(random_ >> 16) & 1], kBackfire * (up ? 0.8f : 0.5f), g_exhaust, at_exhaust);
+        if (car.afterfire_chance > 0 && (!up || car.throttle > 0.5f)) shift_bang = true;
     }
     gear_was_ = car.gear;
     if (shift_steps_ > 0) {
@@ -640,7 +641,7 @@ void CarSound::update(const CarSoundState& car, const SoundListener& listener, b
         play_once(landing_fx_, landing * gain(SoundChannel::OnBound) * kLandingGain, g_body, at_body);
     }
     // An afterfire: given, or as the car's flames start (the flame object's latch, stepped by the program's rule).
-    flames_.step(car.shift_flame ? car.afterfire_chance : 0.0f);
+    flames_.step(shift_bang ? 1.0f : car.shift_flame ? car.afterfire_chance : 0.0f); // (ours: every shift's bang)
     const bool flame = flames_.take_started() || car.afterfire;
     if (flame) {
         random_ = random_ * 1103515245u + 12345u;

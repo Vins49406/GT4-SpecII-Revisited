@@ -2969,10 +2969,20 @@ void RaceWorld::draw_view(Ui& ui, render::View3D& view3d, const SDL_FRect& rect,
         };
         const bool blink = (SDL_GetTicks() / 350) % 2 == 0;
         const float height = lo.y + (hi.y - lo.y) * 0.4f;
-        for (const float z : {lo.z, hi.z}) { // (the model's front, then its back)
-            const bool front = z == lo.z;
-            for (const float x : {lo.x * 0.82f, hi.x * 0.82f}) {
-                const RVec at = body.transform_point({x, height, z});
+        const gt3r::race::CarLampSet& set = car_visuals_[0]->lamps();
+        for (const bool front : {true, false}) { // (the model's front at -z)
+            // On the car's own head or tail lamps, the outermost of each side; without them, its corners.
+            const auto& list = front ? set.head : set.tail;
+            RVec ends[2] = {{lo.x * 0.82f, height, front ? lo.z : hi.z}, {hi.x * 0.82f, height, front ? lo.z : hi.z}};
+            if (list.size() >= 2) {
+                ends[0] = ends[1] = list[0].pos;
+                for (const auto& lamp : list) {
+                    if (lamp.pos.x < ends[0].x) ends[0] = lamp.pos;
+                    if (lamp.pos.x > ends[1].x) ends[1] = lamp.pos;
+                }
+            }
+            for (const RVec& end : ends) {
+                const RVec at = body.transform_point(end);
                 const float facing = render::dot(pose.eye - at, ahead);
                 if (front ? facing <= 0 : facing >= 0) continue;
                 const bool on_right = render::dot(at - middle, side) > 0;
