@@ -108,10 +108,10 @@ index 7efc41dc..9946f179 100644
      std::mutex mutex_;
 diff --git a/src/base/web_file.cpp b/src/base/web_file.cpp
 new file mode 100644
-index 00000000..6b8a0369
+index 00000000..dfe95c2a
 --- /dev/null
 +++ b/src/base/web_file.cpp
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,101 @@
 +// Web build only: reading a disc image by URL with byte-range requests: a local file the player
 +// picked (blob: URL) or one served over HTTP by web/serve.py.
 +// The ISO is far bigger than WebAssembly memory, so it is read on demand in 1 MiB blocks.
@@ -165,7 +165,9 @@ index 00000000..6b8a0369
 +        const s = x.responseText;
 +        if (s.length < len) return -1;
 +        const n = len;
-+        for (let i = 0; i < n; i++) HEAPU8[out + i] = s.charCodeAt(i) & 0xff;
++        // (one view for the whole copy: Emscripten checks for grown memory at every HEAPU8 it sees)
++        const heap = HEAPU8.subarray(out, out + n);
++        for (let i = 0; i < n; i++) heap[i] = s.charCodeAt(i) & 0xff;
 +        return n;
 +    } catch (e) { return -1; }
 +});

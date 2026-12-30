@@ -37,6 +37,7 @@
   // ?bridge=<url>    where its messages come from (docs/WEB.md): ws(s)://host/path/, the code comes after it
   // ?disc=<url>      a disc image served over HTTP with ranges (web/serve.py --iso), started at once: for tests
   // ?args=<options>  more command-line options, separated by spaces      ?mute=1  no sound
+  // ?env=<K=V;K=V>   environment variables, as the game's developer switches take them
   // ?gldebug=1       log every WebGL error                               ?stats=1  frames a second and memory
   const query = new URLSearchParams(location.search);
   const byId = id => document.getElementById(id);
@@ -61,6 +62,9 @@
       byId('message').textContent = 'The game stopped: ' + reason + '. Reload the page to try again.';
     },
     preRun: [() => {
+      if (query.get('gldebug')) ENV.GT4R_GPU_DEBUG = '1';
+      for (const kv of (query.get('env') || '').split(';'))
+        if (kv.includes('=')) ENV[kv.slice(0, kv.indexOf('='))] = kv.slice(kv.indexOf('=') + 1);
       // The game's settings (SDL's user data folder, /libsdl) live in the browser's IndexedDB.
       const home = '/libsdl';
       FS.mkdirTree(home);
@@ -79,7 +83,6 @@
     const code = byId('code').value.replace(/[- ]/g, '').toUpperCase();
     Module.arguments = [disc, '--gles-driver',
       ...(code ? ['--watch', code] : []),
-      ...(query.get('gldebug') ? ['--env', 'GT4R_GPU_DEBUG=1'] : []),
       ...(query.get('args') || '').split(' ').filter(Boolean)];
     byId('launcher').hidden = true;
     byId('log').textContent = 'Loading GT4 R-Spec...';

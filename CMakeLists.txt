@@ -230,7 +230,7 @@ if(EMSCRIPTEN)
     -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sFULL_ES3=1
     -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=256MB -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB
     -sEXIT_RUNTIME=0 -sFORCE_FILESYSTEM=1 -lidbfs.js --profiling-funcs
-    -sEXPORTED_RUNTIME_METHODS=FS,IDBFS,HEAPU8,addRunDependency,removeRunDependency)
+    -sEXPORTED_RUNTIME_METHODS=FS,IDBFS,HEAPU8,ENV,addRunDependency,removeRunDependency)
 endif()
 target_include_directories(gt4r SYSTEM PRIVATE ${GT3R_DIR}/third_party/stb)
 # VR builds' OpenXR loader (the engine's Dependencies.cmake). Windows: next to gt4r.exe. Linux: in the

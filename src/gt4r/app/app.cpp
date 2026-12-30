@@ -376,7 +376,7 @@ bool App::init(int argc, char** argv) {
     gpu.angle = video_.gpu != settings::Gpu::GlesDriver;
     // A stencil for the cars' reflections per pixel (CarVisual::Options::frame_alpha), where the setting asks for it
     gpu.stencil = gt3r::render::wants_per_pixel(video_.car_reflections, gt3r::platform::is_mobile());
-    // GT4R_GPU_DEBUG=1 (--env): GL error checks, logged where they show up (the web page's ?gldebug=1).
+    // GT4R_GPU_DEBUG=1: GL error checks, logged where they show up (the web page's ?gldebug=1).
     if (const char* v = SDL_getenv("GT4R_GPU_DEBUG")) gpu.debug = std::string(v) == "1";
 #if defined(SDL_PLATFORM_EMSCRIPTEN)
     gpu.gles = true, gpu.angle = false; // Web: WebGL2 through the OpenGL ES renderer (SDL_GPU has no browser backend)
