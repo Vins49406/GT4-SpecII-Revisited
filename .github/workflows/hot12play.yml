@@ -1,0 +1,72 @@
+# APK khusus Infinix Hot 12 Play. Taruh di: .github/workflows/hot12play.yml (branch Apk)
+name: apk-hot12play
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [Apk]
+    paths: ['.github/workflows/hot12play.yml']
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 21
+
+      - name: Pasang preset HP
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def ganti(file, lama, baru):
+              p = Path(file)
+              t = p.read_text()
+              if t.count(lama) != 1:
+                  raise SystemExit(f"Tidak cocok di {file}: {lama}")
+              p.write_text(t.replace(lama, baru))
+
+          preset = {
+              "frame_rate_target": "30", "thermal": "auto", "vsync": "on",
+              "render_scale": "1.0", "dynamic_resolution": "on", "msaa": "4",
+              "anisotropy": "8", "texture_compression": "on",
+              "car_detail": "high", "draw_distance": "original",
+              "showroom_wheels": "off", "depth_of_field": "standard",
+              "heat_haze": "off", "lighting_shading": "original",
+              "ray_tracing": "off", "tire_spray": "original",
+          }
+          baris = "".join(f'        config_.set("video", "{k}", "{v}");\n' for k, v in preset.items())
+          anchor = "    if (auto cfg = gt3r::IniDocument::load(config_path_)) config_ = std::move(*cfg);\n"
+          kode = (
+              "#ifdef SDL_PLATFORM_ANDROID\n"
+              "    // Preset Hot 12 Play: dipasang sekali, setelah itu bisa diubah di Settings\n"
+              '    if (config_.get("video", "hp_preset").value_or("") != "hot12play") {\n'
+              + baris +
+              '        config_.set("video", "hp_preset", "hot12play");\n'
+              "        save_config();\n"
+              "    }\n"
+              "#endif\n"
+          )
+          ganti("src/gt4r/app/app.cpp", anchor, anchor + kode)
+          ganti("android/app/build.gradle", "applicationIdSuffix '.debug'", "applicationIdSuffix '.hot12'")
+          ganti("android/app/src/debug/res/values/strings.xml", "GT4 R-Spec Debug", "GT4R Hot12")
+          PY
+
+      - name: Siapkan NDK dan SDL
+        run: |
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
+          android/fetch-sdl.sh
+
+      - name: Build APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug -Pabis=arm64-v8a
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GT4R-Hot12Play
+          path: android/app/build/outputs/apk/debug/*.apk
