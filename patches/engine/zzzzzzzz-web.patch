@@ -36,6 +36,18 @@ index cac6e0ac..f162f155 100644
  #include "app/app.h"
  #include "app/screen_registry.h"
  #include "audio/engine_sound.h"
+diff --git a/src/app/video_export.cpp b/src/app/video_export.cpp
+index d78c3b24..4327b3b8 100644
+--- a/src/app/video_export.cpp
++++ b/src/app/video_export.cpp
+@@ -7,6 +7,7 @@
+ #include "base/file.h"
+ #include "base/log.h"
+ 
++#include <cstdlib>
+ #include <SDL3/SDL.h>
+ 
+ #include <algorithm>
 diff --git a/src/base/file.cpp b/src/base/file.cpp
 index eb548378..79d01a43 100644
 --- a/src/base/file.cpp
@@ -271,6 +283,18 @@ index ea75e1a7..55d4fea3 100644
  #include "race/results.h"
  
  #include "base/ee_float.h"
+diff --git a/src/render/gpu_context.cpp b/src/render/gpu_context.cpp
+index 11ab5c14..0f55f97f 100644
+--- a/src/render/gpu_context.cpp
++++ b/src/render/gpu_context.cpp
+@@ -38,6 +38,7 @@
+ #include "render/shaders/generated/texture_check_frag.h"
+ #include "scene/model.h"
+ 
++#include <cstdlib>
+ #include <algorithm>
+ #include <cmath>
+ #include <cstdio>
 diff --git a/src/vfs/vfs.cpp b/src/vfs/vfs.cpp
 index b919af1c..90523d26 100644
 --- a/src/vfs/vfs.cpp

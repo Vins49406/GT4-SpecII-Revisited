@@ -3,6 +3,7 @@
 // How a spectator's datagrams reach the relay server (spectate.h). A computer or phone: a UDP socket. A web page has none: there
 // a WebSocket to a bridge beside the relay (docs/WEB.md), a binary message a datagram, the same bytes either way.
 
+#include "gt4r/base/types.h"
 #include "net/socket.h"
 
 #include <string>
