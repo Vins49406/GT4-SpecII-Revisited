@@ -144,7 +144,6 @@ struct ModCarDef {
         std::string engine, exhaust, turbo, blow_off, gear_whine;
         std::array<std::string, 3> exhaust_by;
         std::array<std::string, 2> backfire; // (a pop is one of the two by chance; one alone is both)
-        std::string shift_up, shift_down;    // the player's gear changes (.wav); one alone is both
         std::vector<const std::string*> files() const; // those named, each once
         bool any() const { return !files().empty(); }
     };

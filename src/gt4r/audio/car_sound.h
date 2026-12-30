@@ -123,6 +123,7 @@ struct CarSoundState {
     bool heart = false;                 // a car of category 3 (P + 0x32, the Nike One): its heartbeat in the in-car view
     bool nitrous = false;               // flowing
     bool afterfire = false;             // a flame started at the exhaust this step
+    int gear = 0;                       // (ours) for the followed car's gear changes
     // ... or the program's rule for one (0x3F3368, 0x3D6D30): the step that ends a shift (the
     // gearbox's lock-out at 11, one step after the clutch locks) with the throttle over 0.9 raises
     // the flame's strength to the car's chance (RaceSoundTables::afterfire_chance); as it rises past
@@ -291,6 +292,7 @@ private:
     race::ExhaustFlames flames_; // the afterfire's flames: the sound's moment and what the race draws
     u32 random_ = 0x2545F491;
     int heart_count_ = 0;
+    int gear_was_ = 0, shift_steps_ = 0; // (ours) the gear change being sounded: its steps left, up positive
     float heart_phase_ = 0; // the heartbeat's phase (car + 0x788 for a car of category 3)
 
     Effect turbine_fx_, whine_fx_, cabin_fx_[2], nitrous_fx_, blow_off_fx_, landing_fx_, backfire_fx_[2], clash_fx_[3], heartbeat_fx_;

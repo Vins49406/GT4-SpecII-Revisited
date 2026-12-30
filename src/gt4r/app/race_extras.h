@@ -30,10 +30,6 @@ public:
     float g_side = 0, g_long = 0; // the car's acceleration (g): to the right, forward
     bool clean = false, panel = false, boost = false;
 
-    ~RaceExtras() {
-        if (stream_) SDL_DestroyAudioStream(stream_);
-    }
-
     template <class Config> void load(const Config& c) {
         for (int b = 0; b < 2; ++b)
             for (int i = 0; i < kRows; ++i) {
@@ -166,69 +162,10 @@ public:
         button(kClose, left + 110, 212, 100, "SIMPAN", false);
     }
 
-    // The player's gear this frame (-1 reverse, 0 neutral): a click as another is taken.
-    // The car's own gear changes (.wav files; an empty or unreadable one leaves the knock).
-    void shift_files(const std::string& up, const std::string& down) {
-        if (up == shift_path_[0] && down == shift_path_[1]) return;
-        shift_path_[0] = up, shift_path_[1] = down;
-        for (size_t i = 0; i < 2; ++i) shift_[i] = load_wav(shift_path_[i].empty() ? shift_path_[1 - i] : shift_path_[i]);
-    }
-
-    void gear(int g, float volume) {
-        if (g == 0) return;
-        const int was = gear_;
-        gear_ = g;
-        if (was == 0 || was == g || volume <= 0) return;
-        const SDL_AudioSpec spec{SDL_AUDIO_F32, 1, 48000};
-        if (!stream_) {
-            stream_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
-            if (!stream_) return;
-            SDL_ResumeAudioStreamDevice(stream_);
-        }
-        if (const std::vector<float>& own = shift_[g > was ? 0 : 1]; !own.empty()) {
-            std::vector<float> out = own;
-            for (float& v : out) v *= std::min(volume, 1.0f);
-            SDL_ClearAudioStream(stream_);
-            SDL_PutAudioStreamData(stream_, out.data(), int(out.size() * sizeof(float)));
-            return;
-        }
-        // A lever's knock: a short hiss over a low thump, the downshift's lower.
-        std::array<float, 4800> pcm{};
-        const float pitch = g > was ? 190.0f : 130.0f;
-        u32 seed = 0x1234567;
-        for (size_t i = 0; i < pcm.size(); ++i) {
-            const float t = float(i) / 48000.0f;
-            seed = seed * 1664525u + 1013904223u;
-            const float noise = float(seed >> 16) / 32768.0f - 1.0f;
-            pcm[i] = volume * (0.35f * noise * std::exp(-t * 220) + 0.55f * std::sin(6.2831853f * pitch * t) * std::exp(-t * 55));
-        }
-        SDL_ClearAudioStream(stream_);
-        SDL_PutAudioStreamData(stream_, pcm.data(), int(sizeof pcm));
-    }
-    void forget_gear() { gear_ = 0; }
-
 private:
     static constexpr int kRows = 5, kAbs = 0, kPov = 1, kClean = 2, kBoost = 3, kReset = 4, kClose = 5, kStep = 10;
     static constexpr float kLow[kRows] = {0.6f, -0.8f, -0.5f, -2.0f, -20}, kHigh[kRows] = {1.6f, 0.8f, 1.0f, 2.0f, 20},
                            kBy[kRows] = {0.05f, 0.05f, 0.05f, 0.1f, 1};
-    // A .wav as the stream plays it (mono, 48 kHz floats), at most 3 s of it.
-    static std::vector<float> load_wav(const std::string& path) {
-        std::vector<float> out;
-        SDL_AudioSpec from{};
-        Uint8* data = nullptr;
-        Uint32 size = 0;
-        if (path.empty() || !SDL_LoadWAV(path.c_str(), &from, &data, &size)) return out;
-        const SDL_AudioSpec to{SDL_AUDIO_F32, 1, 48000};
-        Uint8* made = nullptr;
-        int length = 0;
-        if (SDL_ConvertAudioSamples(&from, data, int(size), &to, &made, &length)) {
-            const float* f = reinterpret_cast<const float*>(made);
-            out.assign(f, f + std::min<size_t>(size_t(length) / sizeof(float), 3 * 48000));
-            SDL_free(made);
-        }
-        SDL_free(data);
-        return out;
-    }
     static float& field(Pov& p, int i) { return i == 0 ? p.fov : i == 1 ? p.side : i == 2 ? p.up : i == 3 ? p.forward : p.pitch; }
     static std::string key(int board, int i) {
         static constexpr const char* kKeys[kRows] = {"fov", "side", "up", "forward", "pitch"};
@@ -245,10 +182,6 @@ private:
     }
     std::vector<Box> boxes_;
     SDL_FingerID boost_finger_ = 0;
-    SDL_AudioStream* stream_ = nullptr;
-    int gear_ = 0;
-    std::string shift_path_[2];
-    std::vector<float> shift_[2];
     Uint64 at_ = 0;
     gt3r::render::Vec3 was_{};
 };

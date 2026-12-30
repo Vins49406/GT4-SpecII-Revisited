@@ -49,8 +49,7 @@ std::vector<std::string> named_files(const db::ModCarDef& d) {
 bool sound_file(const db::ModCarDef& d, const std::string& path, bool& bank) {
     const db::ModCarDef::Sounds& s = d.sounds;
     bank = path == s.engine || path == s.exhaust || std::find(s.exhaust_by.begin(), s.exhaust_by.end(), path) != s.exhaust_by.end();
-    return bank || path == s.turbo || path == s.blow_off || path == s.gear_whine || path == s.backfire[0] || path == s.backfire[1] || path == s.shift_up ||
-           path == s.shift_down;
+    return bank || path == s.turbo || path == s.blow_off || path == s.gear_whine || path == s.backfire[0] || path == s.backfire[1];
 }
 
 // A car file's tire pictures, both axles' and each axle's own, still and turning.

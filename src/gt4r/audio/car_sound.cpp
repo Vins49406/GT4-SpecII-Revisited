@@ -238,6 +238,7 @@ CarSoundState sound_state(const race::CarState& car) {
     s.throttle = car.throttle;
     s.speed = car.speed;
     s.clutch = car.gear == 0 ? 0 : 1;
+    s.gear = car.gear;
     for (size_t w = 0; w < 4; ++w) {
         const race::WheelState& in = car.wheels[w];
         WheelSoundState& o = s.wheels[w];
@@ -488,8 +489,24 @@ void CarSound::update(const CarSoundState& car, const SoundListener& listener, b
     report_.exhaust_gain = g_exhaust * gain(SoundChannel::Exhaust) * float(exhaust_level_) / 64.0f;
     report_.wind_gain = g_engine * gain(SoundChannel::Wind) * wind;
     report_.wind_rpm = wind_rpm;
-    feed(engine_, car.rpm, report_.engine_gain, at_engine, doppler);
-    feed(exhaust_, car.rpm, report_.exhaust_gain, at_exhaust, doppler);
+    // Ours: the followed car's gear changes heard in the engine: up, the drive cut for a moment and a crack at the
+    // exhaust; down, the revs blipped.
+    float shift_rpm = 1.0f, shift_level = 1.0f;
+    if (target && car.live && car.gear > 0 && gear_was_ > 0 && car.gear != gear_was_) {
+        const bool up = car.gear > gear_was_;
+        shift_steps_ = up ? 7 : -12;
+        random_ = random_ * 1103515245u + 12345u;
+        play_once(backfire_fx_[(random_ >> 16) & 1], kBackfire * (up ? 0.8f : 0.5f), g_exhaust, at_exhaust);
+    }
+    gear_was_ = car.gear;
+    if (shift_steps_ > 0) {
+        shift_level = 0.3f, --shift_steps_;
+    } else if (shift_steps_ < 0) {
+        const float k = float(-shift_steps_) / 12.0f;
+        shift_rpm = 1.0f + 0.14f * k, shift_level = 1.0f + 0.25f * k, ++shift_steps_;
+    }
+    feed(engine_, car.rpm * shift_rpm, report_.engine_gain * shift_level, at_engine, doppler);
+    feed(exhaust_, car.rpm * shift_rpm, report_.exhaust_gain * shift_level, at_exhaust, doppler);
     feed(wind_, wind_rpm, report_.wind_gain, at_engine, doppler);
     const bool mono = mode == OutputMode::Mono;
     engine_.step(&mixer_, mono, effects_), exhaust_.step(&mixer_, mono, effects_), wind_.step(&mixer_, mono, effects_);

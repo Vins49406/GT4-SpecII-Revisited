@@ -110,9 +110,6 @@ pictures, a texture pack (below) is far easier: plain PNGs at any size, no PS2 f
 
 ---
 
-**Gear changes (this fork).** `shift_up` and `shift_down` in a car file's `[sounds]` are `.wav` files played as the player
-changes gear in that car. One alone serves both.
-
 ## Sound packs
 
 A car's engine and exhaust are two banks of short loops, each recorded at steady revs. The game speeds the loops up and
