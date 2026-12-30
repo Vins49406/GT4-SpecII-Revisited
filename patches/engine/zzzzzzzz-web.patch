@@ -1,0 +1,282 @@
+# The engine's part of the browser build (docs/WEB.md): the disc read by URL, no UDP sockets, <cstdlib> where Emscripten's
+# library does not bring it in.
+diff --git a/src/app/screen_cars.cpp b/src/app/screen_cars.cpp
+index 34c2ec7d..e7b07c34 100644
+--- a/src/app/screen_cars.cpp
++++ b/src/app/screen_cars.cpp
+@@ -1,6 +1,7 @@
+ // Car viewer: every car listed in cars/.list, decoded from cars/day/<id>
+ // (body LOD 0 + wheels) and shown in the shared 3D model viewer.
+ 
++#include <cstdlib>
+ #include "sim/car_spec.h"
+ #include "app/app.h"
+ #include "app/screen_model_viewer.h"
+diff --git a/src/app/screen_event_creator.cpp b/src/app/screen_event_creator.cpp
+index 02cc9e52..97b842b7 100644
+--- a/src/app/screen_event_creator.cpp
++++ b/src/app/screen_event_creator.cpp
+@@ -21,6 +21,7 @@
+ // Pointer input is Quick race's (the online lobby's): "<" ">" step a value, a row chooses on a
+ // second tap (hover focuses it first), the footer's actions are buttons.
+ 
++#include <cstdlib>
+ #include "app/app.h"
+ #include "app/gt_mode_titles.h"
+ #include "app/online_pickers.h"
+diff --git a/src/app/screen_sound.cpp b/src/app/screen_sound.cpp
+index cac6e0ac..f162f155 100644
+--- a/src/app/screen_sound.cpp
++++ b/src/app/screen_sound.cpp
+@@ -4,6 +4,7 @@
+ // the effect-send flag go through the reverb (R2 toggles the game's studio C
+ // setting; L2 switches Gaussian/cubic interpolation).
+ 
++#include <cstdlib>
+ #include "app/app.h"
+ #include "app/screen_registry.h"
+ #include "audio/engine_sound.h"
+diff --git a/src/base/file.cpp b/src/base/file.cpp
+index eb548378..79d01a43 100644
+--- a/src/base/file.cpp
++++ b/src/base/file.cpp
+@@ -21,7 +21,20 @@ bool in_tree(const std::string&) { return false; }
+ 
+ } // namespace
+ 
++#if defined(__EMSCRIPTEN__)
++double web_file_size(const std::string& url); // base/web_file.cpp
++#endif
++
+ std::unique_ptr<File> File::open(const std::string& path) {
++#if defined(__EMSCRIPTEN__)
++    if (path.find("://") != std::string::npos) {
++        const double sz = web_file_size(path);
++        if (sz < 0) return nullptr;
++        auto f = std::unique_ptr<File>(new File(nullptr, path, static_cast<u64>(sz)));
++        f->web_ = true;
++        return f;
++    }
++#endif
+     SDL_IOStream* io = nullptr;
+ #if defined(SDL_PLATFORM_ANDROID)
+     if (in_tree(path)) {
+@@ -50,6 +63,9 @@ File::~File() {
+ void File::read_at(u64 offset, void* out, size_t len) {
+     if (offset > size_ || size_ - offset < len) throw FormatError("read past end of " + path_);
+     std::lock_guard lock(mutex_);
++#if defined(__EMSCRIPTEN__)
++    if (web_) return web_read(offset, static_cast<u8*>(out), len);
++#endif
+     if (SDL_SeekIO(io_, static_cast<Sint64>(offset), SDL_IO_SEEK_SET) < 0)
+         throw FormatError("seek failed in " + path_);
+     size_t got = 0;
+diff --git a/src/base/file.h b/src/base/file.h
+index 7efc41dc..9946f179 100644
+--- a/src/base/file.h
++++ b/src/base/file.h
+@@ -31,6 +31,18 @@ public:
+ private:
+     File(SDL_IOStream* io, std::string path, u64 size);
+     SDL_IOStream* io_;
++#if defined(__EMSCRIPTEN__)
++    // Web build: a disc given as a URL (blob: or http:) is read in byte ranges (base/web_file.cpp).
++    bool web_ = false;
++    void web_read(u64 offset, u8* out, size_t len);
++    struct WebBlock {
++        u64 index = ~u64(0);
++        u64 last_use = 0;
++        std::vector<u8> data;
++    };
++    std::vector<WebBlock> web_blocks_; // small LRU cache of 1 MiB blocks
++    u64 web_clock_ = 0;
++#endif
+     std::string path_;
+     u64 size_;
+     std::mutex mutex_;
+diff --git a/src/base/web_file.cpp b/src/base/web_file.cpp
+new file mode 100644
+index 00000000..6b8a0369
+--- /dev/null
++++ b/src/base/web_file.cpp
+@@ -0,0 +1,99 @@
++// Web build only: reading a disc image by URL with byte-range requests: a local file the player
++// picked (blob: URL) or one served over HTTP by web/serve.py.
++// The ISO is far bigger than WebAssembly memory, so it is read on demand in 1 MiB blocks.
++// Requests are synchronous XHR: File::read_at is a blocking API, and the server is local.
++#if defined(__EMSCRIPTEN__)
++#include "base/file.h"
++
++#include <emscripten.h>
++
++#include <algorithm>
++#include <cstring>
++
++// clang-format off
++EM_JS(double, gt3r_web_head, (const char* url), {
++    try {
++        const path = UTF8ToString(url);
++        const x = new XMLHttpRequest();
++        if (path.startsWith('blob:')) {
++            // A local file the player picked: blob URLs only support GET, and a one-byte range
++            // reports the full size in Content-Range.
++            x.open('GET', path, false);
++            x.setRequestHeader('Range', 'bytes=0-0');
++            x.overrideMimeType('text/plain; charset=x-user-defined');
++            x.send();
++            if (x.status !== 206 || x.responseText.length !== 1) return -1;
++            const m = /^bytes 0-0[/]([0-9]+)$/.exec(x.getResponseHeader('Content-Range') || '');
++            const size = m ? Number(m[1]) : -1;
++            return Number.isSafeInteger(size) && size > 0 ? size : -1;
++        }
++        // A disc served over HTTP (web/serve.py).
++        x.open('HEAD', path, false);
++        x.send();
++        if (x.status !== 200) return -1;
++        return Number(x.getResponseHeader('Content-Length'));
++    } catch (e) { return -1; }
++});
++
++// Reads [off, off+len) into out; returns the byte count read, or -1.
++EM_JS(int, gt3r_web_range, (const char* url, double off, int len, unsigned char* out), {
++    try {
++        const x = new XMLHttpRequest();
++        x.open('GET', UTF8ToString(url), false);
++        x.setRequestHeader('Range', 'bytes=' + off + '-' + (off + len - 1));
++        // Binary over a synchronous request: bytes come back as chars 0..255 (responseType
++        // can't be set on the main thread).
++        x.overrideMimeType('text/plain; charset=x-user-defined');
++        x.send();
++        // 206: the range asked for. 200: a server that ignored the range sent the whole file,
++        // which is only the right bytes when reading from the start.
++        if (x.status !== 206 && !(x.status === 200 && off === 0)) return -1;
++        const s = x.responseText;
++        if (s.length < len) return -1;
++        const n = len;
++        for (let i = 0; i < n; i++) HEAPU8[out + i] = s.charCodeAt(i) & 0xff;
++        return n;
++    } catch (e) { return -1; }
++});
++// clang-format on
++
++namespace gt3r {
++
++constexpr u64 kBlock = 1 << 20;
++
++double web_file_size(const std::string& url) { return gt3r_web_head(url.c_str()); }
++
++// 64 MiB of recently read blocks: the music, movie and game data stream from different parts of
++// the disc at once, and every miss is a blocking request.
++constexpr size_t kBlocks = 64;
++
++void File::web_read(u64 offset, u8* out, size_t len) {
++    while (len > 0) {
++        const u64 index = offset / kBlock;
++        WebBlock* blk = nullptr;
++        for (WebBlock& b : web_blocks_)
++            if (b.index == index) { blk = &b; break; }
++        if (!blk) {
++            if (web_blocks_.size() < kBlocks) blk = &web_blocks_.emplace_back();
++            else blk = &*std::min_element(web_blocks_.begin(), web_blocks_.end(),
++                                          [](const WebBlock& x, const WebBlock& y) { return x.last_use < y.last_use; });
++            const u64 start = index * kBlock;
++            const int want = static_cast<int>(std::min<u64>(kBlock, size_ - start));
++            blk->data.resize(kBlock);
++            blk->index = ~u64(0);
++            if (gt3r_web_range(path_.c_str(), static_cast<double>(start), want, blk->data.data()) != want)
++                throw FormatError("read failed in " + path_);
++            blk->index = index;
++        }
++        blk->last_use = ++web_clock_;
++        const u64 in_block = offset - index * kBlock;
++        const size_t n = static_cast<size_t>(std::min<u64>(len, kBlock - in_block));
++        std::memcpy(out, blk->data.data() + in_block, n);
++        out += n;
++        offset += n;
++        len -= n;
++    }
++}
++
++} // namespace gt3r
++#endif
+diff --git a/src/game/gt_mode_events_menu.cpp b/src/game/gt_mode_events_menu.cpp
+index 5ff9223c..249da0c4 100644
+--- a/src/game/gt_mode_events_menu.cpp
++++ b/src/game/gt_mode_events_menu.cpp
+@@ -16,6 +16,7 @@
+ // picture, and the strip icon (the picture when the event has none); without a picture the
+ // event's title is drawn in the menu font.
+ 
++#include <cstdlib>
+ #include "game/data/mod_events.h"
+ #include "game/gt_mode_mods.h"
+ 
+diff --git a/src/game/gt_setting.cpp b/src/game/gt_setting.cpp
+index 0aa1eb8c..0717b7ec 100644
+--- a/src/game/gt_setting.cpp
++++ b/src/game/gt_setting.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include "game/gt_setting.h"
+ 
+ #include "game/concept_game.h"
+diff --git a/src/game/replay_theater.cpp b/src/game/replay_theater.cpp
+index 5efe33f8..af2426c4 100644
+--- a/src/game/replay_theater.cpp
++++ b/src/game/replay_theater.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include "game/replay_theater.h"
+ 
+ #include "base/log.h"
+diff --git a/src/net/socket.cpp b/src/net/socket.cpp
+index d23ab91c..934de552 100644
+--- a/src/net/socket.cpp
++++ b/src/net/socket.cpp
+@@ -194,6 +194,10 @@ bool parse_address(const std::string& text, u16 default_port, Address& out) {
+ 
+ bool UdpSocket::setup(int family, u16 port, std::string* error, bool loopback) {
+     close();
++#if defined(__EMSCRIPTEN__)
++    if (error) *error = "a web page cannot open a UDP socket"; // (Emscripten would try a WebSocket to the address instead)
++    return false;
++#endif
+     ensure_init();
+     Fd fd = Fd(::socket(family, SOCK_DGRAM, IPPROTO_UDP));
+     if (fd == kInvalid) {
+diff --git a/src/platform/crash_handlers.cpp b/src/platform/crash_handlers.cpp
+index dda7a88d..36714ecf 100644
+--- a/src/platform/crash_handlers.cpp
++++ b/src/platform/crash_handlers.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include "platform/crash_handlers.h"
+ 
+ #include "base/app_identity.h"
+diff --git a/src/platform/render_scale.cpp b/src/platform/render_scale.cpp
+index 65a9e1bb..020f2caf 100644
+--- a/src/platform/render_scale.cpp
++++ b/src/platform/render_scale.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include "platform/render_scale.h"
+ 
+ #include <SDL3/SDL_platform_defines.h>
+diff --git a/src/race/results.cpp b/src/race/results.cpp
+index ea75e1a7..55d4fea3 100644
+--- a/src/race/results.cpp
++++ b/src/race/results.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include "race/results.h"
+ 
+ #include "base/ee_float.h"
+diff --git a/src/vfs/vfs.cpp b/src/vfs/vfs.cpp
+index b919af1c..90523d26 100644
+--- a/src/vfs/vfs.cpp
++++ b/src/vfs/vfs.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include "vfs/vfs.h"
+ #include "formats/pcsx2_textures.h"
+ 

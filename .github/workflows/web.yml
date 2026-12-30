@@ -1,0 +1,84 @@
+name: web
+
+# The browser build (docs/WEB.md): WebAssembly through Emscripten, as an artifact with its page. A test build for now, made only
+# from the branches named here or by hand; nothing is released or deployed from it.
+on:
+  push:
+    branches: [web-spectate]
+  workflow_dispatch:
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EMSDK_VERSION: 7.0.5
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: 'true'
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 1G
+      EM_COMPILER_WRAPPER: ccache # (emcc runs clang through it; emcc itself is a script)
+      EM_CACHE: ${{ github.workspace }}/.emcache # (Emscripten's own libraries, built once for -pthread and -fwasm-exceptions)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build ccache
+      - name: Emscripten (cached)
+        id: emsdk
+        uses: actions/cache@v4
+        with:
+          path: |
+            emsdk
+            .emcache
+          key: emsdk-${{ env.EMSDK_VERSION }}-1
+      - name: Emscripten
+        if: steps.emsdk.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git emsdk
+          emsdk/emsdk install "$EMSDK_VERSION"
+          emsdk/emsdk activate "$EMSDK_VERSION"
+      - name: Compiler cache (restore)
+        id: ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-web-${{ env.EMSDK_VERSION }}-${{ github.sha }}
+          restore-keys: ccache-web-${{ env.EMSDK_VERSION }}-
+      - name: Configure
+        run: |
+          source emsdk/emsdk_env.sh
+          emcmake cmake -S . -B build-web -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DGT3R_FETCH_SDL=ON -DGT3R_GLES=ON -DGT4R_BUILD_TESTS=OFF -DGT4R_BUILD_TOOLS=OFF \
+            -DCMAKE_C_FLAGS="-pthread -fwasm-exceptions" -DCMAKE_CXX_FLAGS="-pthread -fwasm-exceptions"
+      - name: Build
+        run: |
+          source emsdk/emsdk_env.sh
+          ccache -z
+          cmake --build build-web --target gt4r -- -k 0
+      - name: Compiler cache (save)
+        if: always() && steps.ccache.outcome == 'success' # (a failed build's objects too: the next try is quick)
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}-${{ github.run_attempt }}
+      - run: ccache -s
+        if: always()
+      - name: The page's files
+        run: |
+          mkdir web-build
+          cp build-web/gt4r.js build-web/gt4r.wasm web/index.html web-build/
+          ls -l web-build
+          gzip -9 -k -c web-build/gt4r.wasm | wc -c
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gt4r-web-test
+          path: web-build
+          if-no-files-found: error
+          retention-days: 7

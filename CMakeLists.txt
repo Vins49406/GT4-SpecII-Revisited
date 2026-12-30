@@ -219,8 +219,18 @@ endif()
 target_link_libraries(gt4r PRIVATE gt4r_engine gt3r_ui_fonts gt4r_app_icon)
 # (Not with Xcode for iOS: the check's quoted program path keeps Xcode's ${EFFECTIVE_PLATFORM_NAME} unexpanded, so it cannot
 # find the app. The Ninja build of the same sources checks it.)
-if(NOT (IOS AND CMAKE_GENERATOR STREQUAL "Xcode"))
+if(NOT EMSCRIPTEN AND NOT (IOS AND CMAKE_GENERATOR STREQUAL "Xcode"))
   gt3r_check_build_info(gt4r)
+endif()
+if(EMSCRIPTEN)
+  # Browser build (docs/WEB.md): WebGL2 through the OpenGL ES renderer, threads (the page must be cross-origin
+  # isolated), and the disc read by URL (engine/gt3r/src/base/web_file.cpp).
+  target_link_options(gt4r PRIVATE
+    -pthread -fwasm-exceptions -sPTHREAD_POOL_SIZE=32
+    -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sFULL_ES3=1
+    -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=256MB -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB
+    -sEXIT_RUNTIME=0 -sFORCE_FILESYSTEM=1 -lidbfs.js --profiling-funcs
+    -sEXPORTED_RUNTIME_METHODS=FS,IDBFS,HEAPU8,addRunDependency,removeRunDependency)
 endif()
 target_include_directories(gt4r SYSTEM PRIVATE ${GT3R_DIR}/third_party/stb)
 # VR builds' OpenXR loader (the engine's Dependencies.cmake). Windows: next to gt4r.exe. Linux: in the

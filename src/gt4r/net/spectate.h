@@ -8,12 +8,12 @@
 #include "gt4r/net/car_choice.h"
 #include "gt4r/net/car_state.h"
 #include "gt4r/net/online_race.h"
+#include "gt4r/net/watch_socket.h"
 #include "gt4r/race/race_flow.h"
 
 #include "net/protocol.h"
 #include "net/rendezvous.h"
 #include "net/session.h"
-#include "net/socket.h"
 #include "net/spectate.h"
 
 #include <deque>
@@ -136,8 +136,7 @@ private:
     void ask(gt3r::net::Rv type);
     void take(ByteSpan data, double now);
     void fail(std::string why);
-    gt3r::net::UdpSocket socket_;
-    gt3r::net::Address server_;
+    WatchSocket socket_;
     std::string code_, error_;
     State state_ = State::Failed;
     u64 cookie_ = 0, bytes_ = 0;

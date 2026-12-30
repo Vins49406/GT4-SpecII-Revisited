@@ -284,13 +284,12 @@ bool Spectator::open(const std::string& server, const std::string& code, std::st
     const std::string c = rv::normalize_code(code);
     std::string why;
     if (!rv::valid_code(c)) why = "a lobby's code is 8 letters and digits";
-    else if (rv::resolve(server, rv::kDefaultRelayPort, server_, &why)) socket_.open_for(server_, &why);
+    else socket_.open(server, c, &why);
     if (!socket_.is_open()) {
         fail(why.empty() ? "the server's address was not found" : why);
         if (error) *error = error_;
         return false;
     }
-    socket_.set_buffers(256 * 1024); // (a race's loading leaves it unread for a while)
     code_ = c, error_.clear(), state_ = State::Asking;
     opened_ = heard_ = rv::now_ms();
     answered_ = false;
@@ -318,18 +317,14 @@ void Spectator::ask(Rv type) {
     }
     rv::put_game_tag(w, game_tag());
     rv::rv_pad(w);
-    socket_.send_to(server_, w.data);
+    socket_.send(w.data);
 }
 
 void Spectator::poll() {
     if (state_ == State::Failed) return;
     const double now = rv::now_ms();
     u8 buf[2048];
-    rv::Address from;
-    while (socket_.is_open())
-        if (const size_t n = socket_.recv_from(from, buf, sizeof buf)) {
-            if (from == server_) bytes_ += n, take(ByteSpan(buf, n), now);
-        } else break;
+    while (const size_t n = socket_.receive(buf, sizeof buf)) bytes_ += n, take(ByteSpan(buf, n), now);
     if (state_ == State::Failed) return;
     if (!answered_ && now - opened_ > kSilentMs) return fail("The relay server did not answer. It may not offer spectating yet.");
     if (answered_ && now - heard_ > kLostMs) return fail("The connection to the relay server was lost.");
