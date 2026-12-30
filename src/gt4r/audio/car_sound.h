@@ -293,6 +293,7 @@ private:
     u32 random_ = 0x2545F491;
     int heart_count_ = 0;
     int gear_was_ = 0, shift_steps_ = 0; // (ours) the gear change being sounded: its steps left, up positive
+    Effect shift_up_fx_, shift_down_fx_; // (ours) a mod's recordings of a gear going in (files/sound/shift_up*, shift_down*)
     float heart_phase_ = 0; // the heartbeat's phase (car + 0x788 for a car of category 3)
 
     Effect turbine_fx_, whine_fx_, cabin_fx_[2], nitrous_fx_, blow_off_fx_, landing_fx_, backfire_fx_[2], clash_fx_[3], heartbeat_fx_;

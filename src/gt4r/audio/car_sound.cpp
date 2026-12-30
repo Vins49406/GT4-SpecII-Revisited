@@ -147,7 +147,7 @@ constexpr float kAhead = 1.25f, kHere = 0.01f;
 constexpr float kFall = 0.05f, kRise = 0.025f;
 constexpr float kNoteThreshold = 0.001f; // a single note weaker than this is not played
 constexpr float kCoastingLoad = 0.10471976f; // Spec II: a load under this is off the throttle
-constexpr float kBackfire = 3.0f, kLandingGain = 2.5f;
+constexpr float kBackfire = 3.0f, kLandingGain = 2.5f, kShift = 3.0f;
 
 float lerp_clamped(float v, float lo, float hi, float at_lo, float at_hi) {
     if (v < lo) return at_lo;
@@ -323,6 +323,29 @@ void CarSound::load_banks() {
     own_whine_ = own_effect(files_.own.gear_whine, true);
     own_blow_off_ = own_effect(files_.own.blow_off, false);
     for (size_t i = 0; i < 2; ++i) own_backfire_[i] = own_effect(files_.own.backfire[i], false);
+    // (ours) A gear going in, any car's, from a mod's files/: the car's own number first, sound/shift_up/<number>.wav,
+    // else sound/shift_up.wav; .ogg, .flac and .mp3 as well. The same for shift_down.
+    const auto shift = [&](const std::string& kind) {
+        Effect e;
+        if (!effects_) return e;
+        char number[16];
+        std::snprintf(number, sizeof number, "/%05d", files_.id);
+        for (const std::string& stem : {"sound/" + kind + number, "sound/" + kind})
+            for (const char* ext : {".wav", ".ogg", ".flac", ".mp3"}) {
+                const std::string path = stem + ext;
+                try {
+                    auto data = vfs_.read(path);
+                    if (!data) continue;
+                    e.bank = effect_from_recording(std::make_shared<const Bytes>(std::move(*data)), path, false);
+                    e.program = 0;
+                    return e;
+                } catch (const std::exception& error) {
+                    LOG_WARN("%s: %s", path.c_str(), error.what());
+                }
+            }
+        return e;
+    };
+    shift_up_fx_ = shift("shift_up"), shift_down_fx_ = shift("shift_down");
     resolved_ = false;
     engine_level_ = exhaust_level_ = 0;
     if (!wind_tried_) {
@@ -494,13 +517,16 @@ void CarSound::update(const CarSoundState& car, const SoundListener& listener, b
     float shift_rpm = 1.0f, shift_level = 1.0f;
     if (target && car.live && car.gear > 0 && gear_was_ > 0 && car.gear != gear_was_) {
         const bool up = car.gear > gear_was_;
-        shift_steps_ = up ? 7 : -12;
+        shift_steps_ = up ? 14 : -12; // up: 10 steps of cut, then 4 of the engine taking up again
+        // The gear going in: the mod's recording, else one of the exhaust's pops.
+        const Effect& own = up ? shift_up_fx_ : shift_down_fx_;
         random_ = random_ * 1103515245u + 12345u;
-        play_once(backfire_fx_[(random_ >> 16) & 1], kBackfire * (up ? 0.8f : 0.5f), g_exhaust, at_exhaust);
+        if (own) play_once(own, kShift, g_exhaust, at_exhaust);
+        else play_once(backfire_fx_[(random_ >> 16) & 1], kBackfire * (up ? 0.8f : 0.5f), g_exhaust, at_exhaust);
     }
     gear_was_ = car.gear;
     if (shift_steps_ > 0) {
-        shift_level = 0.3f, --shift_steps_;
+        shift_level = shift_steps_ > 4 ? 0.2f : 1.2f, --shift_steps_;
     } else if (shift_steps_ < 0) {
         const float k = float(-shift_steps_) / 12.0f;
         shift_rpm = 1.0f + 0.14f * k, shift_level = 1.0f + 0.25f * k, ++shift_steps_;

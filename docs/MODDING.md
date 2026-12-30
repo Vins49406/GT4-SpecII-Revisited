@@ -122,6 +122,7 @@ down with the revs and crossfades between neighbours ([formats/sound.md](formats
 | Exhaust | `sound/normal0..3/<number>` and `sound/turbo0..3/<number>` | the cars with that number |
 | Turbo spool, gearbox whine, backfires | `sound/gt4race2.ins`, programs 11, 12, 0 and 5 | every car |
 | Blow-off, nitrous | `sound/gt4race.ins`, programs 1 and 33 | every car |
+| A gear going in (R-Spec), up and down | `sound/shift_up.wav`, `sound/shift_down.wav`; one car's: `sound/shift_up/<number>.wav` | every car, heard on the one you follow |
 
 Always use `sound/`, on Spec II too: the disc keeps these files in `carsound/` and `sound_gt/`, but the game asks for
 them in `sound/`.
