@@ -147,7 +147,7 @@ std::string mod_folder_of(const std::string& file, std::string_view sub) {
 
 std::vector<const std::string*> ModCarDef::Sounds::files() const {
     std::vector<const std::string*> out;
-    for (const std::string* s : {&engine, &exhaust, &exhaust_by[0], &exhaust_by[1], &exhaust_by[2], &turbo, &blow_off, &gear_whine, &backfire[0], &backfire[1]})
+    for (const std::string* s : {&engine, &exhaust, &exhaust_by[0], &exhaust_by[1], &exhaust_by[2], &turbo, &blow_off, &gear_whine, &backfire[0], &backfire[1], &shift_up, &shift_down})
         if (!s->empty() && std::none_of(out.begin(), out.end(), [&](const std::string* o) { return *o == *s; })) out.push_back(s);
     return out;
 }
@@ -546,6 +546,8 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                                     : key == "gear_whine" ? &d.sounds.gear_whine
                                     : key == "backfire"   ? &d.sounds.backfire[0]
                                     : key == "backfire_2" ? &d.sounds.backfire[1]
+                                    : key == "shift_up"   ? &d.sounds.shift_up
+                                    : key == "shift_down" ? &d.sounds.shift_down
                                                           : nullptr;
                 if (file) *file = v;
                 known = file != nullptr;

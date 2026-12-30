@@ -1055,6 +1055,14 @@ public:
         setup_.player_condition = c, world_->set_condition(0, c), stale_ = true;
     }
     const WorldSetup& world_setup() const { return world_->setup(); }
+    // (ours) The player's car's own gear change sounds, empty for the game's cars.
+    std::pair<std::string, std::string> shift_sounds() const {
+        if (db_)
+            if (const db::ModCarDef* def = db_->mod_cars().def(world_->car_label(0)))
+                return {def->sounds.shift_up.empty() ? std::string() : def->file_path(def->sounds.shift_up),
+                        def->sounds.shift_down.empty() ? std::string() : def->file_path(def->sounds.shift_down)};
+        return {};
+    }
     int laps() const { return setup_.laps; } // (Spec II's overrideLaps may have changed them from the screen's)
     // Keep the previous run's rules for its replay until the player starts another run.
     void set_run_options(int laps, const Setup& next) {
@@ -6583,7 +6591,11 @@ public:
             race_->push_side = push ? std::clamp(-extras_.g_side * 0.02f, -0.05f, 0.05f) : 0;
             race_->push_back = push ? std::clamp(extras_.g_long * 0.025f, -0.06f, 0.06f) : 0;
         }
-        if (playing() && !race_->shown().empty()) extras_.gear(race_->shown()[0].gear, app.audio().sfx_volume());
+        if (playing() && !race_->shown().empty()) {
+            const auto [up, down] = race_->shift_sounds();
+            extras_.shift_files(up, down);
+            extras_.gear(race_->shown()[0].gear, app.audio().sfx_volume());
+        }
         else extras_.forget_gear();
         if (setup_.hud && !(extras_.clean && playing()) && !monitor_up && (!results_shown() || !is_license(sequence_) || (prologue_hud_ && license_page()) || license_fading)) {
             if (hud_ && hud_->ready()) {
