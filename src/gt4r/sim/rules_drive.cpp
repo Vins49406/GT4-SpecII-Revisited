@@ -1,5 +1,6 @@
 // Gran Turismo 4's own routines of the race step: the engine, clutch, gearbox and driveline (rules_drive.h).
 
+#include <algorithm>
 #include "gt4r/sim/player_tune.h"
 #include "gt4r/sim/rules_aids.h"
 #include "gt4r/sim/rules_drive.h"
@@ -676,16 +677,26 @@ void axle_step(ex::Car& c, DriveExtra& x, const WheelLayout& l, const DriveTable
             te = te + m * throttle;
         } else
             te = engine_torque(c, x, c.throttle);
-        // Ours: a Hypercar's ERS (the set-up's): the button adds torque from the store, braking fills it again.
+        // Ours: a Hypercar's ERS as LMDh's: up to 200 kW recovered under braking; at full throttle 50 kW given by itself
+        // (more torque the lower the revs), engine and motor together held to the BoP's 500 kW. The pack: 1.35 kWh.
         if (player_tune[kErs] != 0 && c.driver_kind == 0 && c.control == 0) {
-            if (player_boost && c.gear > 0 && c.clutch == 1 && k0 < x.hybrid.store) {
-                te = te * F(1.2f);
-                x.hybrid.store = x.hybrid.store - c.dt * F(0.1f);
-                if (x.hybrid.store < k0) x.hybrid.store = k0;
-            } else if (k0 < c.brake_pedal) {
-                x.hybrid.store = x.hybrid.store + c.dt * F(0.12f);
-                if (F(1.0f) < x.hybrid.store) x.hybrid.store = F(1.0f);
+            constexpr float kRecover = 200, kGive = 50, kCombined = 500, kPack = 4860; // kW, kW, kW, kJ
+            const float per_kw = 9549.3f / std::max(float(c.rpm), 1000.0f);          // N m a kilowatt at these revs
+            const float dt = c.dt.host(), brake = c.brake_pedal.host();
+            float store = x.hybrid.store.host(), torque = te.host();
+            player_ers = 0;
+            if (brake > 0.05f && c.speed.host() > 8 && store < 1) {
+                store += dt * kRecover * std::min(brake, 1.0f) / kPack;
+                player_ers = -1;
+            } else if (c.throttle_pedal.host() > 0.95f && c.gear > 0 && c.clutch == 1 && store > 0) {
+                const float share = std::clamp(c.throttle.host(), 0.0f, 1.0f); // (less while the TC holds it back)
+                torque += std::min(kGive * per_kw, 300.0f) * share;
+                store -= dt * kGive * share / kPack;
+                player_ers = 1;
             }
+            x.hybrid.store = F(std::clamp(store, 0.0f, 1.0f));
+            if (torque > kCombined * per_kw) torque = kCombined * per_kw;
+            if (torque != te.host()) te = F(torque);
         }
         if (c.clutch == 1) tc = te;
         else {

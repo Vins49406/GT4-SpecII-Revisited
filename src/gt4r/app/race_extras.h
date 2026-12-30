@@ -4,6 +4,7 @@
 // and a click when the player's car changes gear. Ours.
 
 #include "app/ui.h"
+#include "gt4r/sim/rules_aids.h"
 #include "render/math3d.h"
 
 #include <SDL3/SDL.h>
@@ -40,8 +41,10 @@ public:
                 const std::string s = c.get("pov", key(b, i)).value_or("");
                 if (!s.empty()) field(pov[b], i) = std::clamp(float(std::atof(s.c_str())), kLow[i], kHigh[i]);
             }
-        moved_.clear();
+        moved_.clear(), sized_.clear();
         for (const int id : kMovable) {
+            const float size = float(std::atof(c.get("race_buttons", "s" + std::to_string(id)).value_or("").c_str()));
+            if (size > 0) sized_[id] = std::clamp(size, kSmallest, kLargest);
             const std::string s = c.get("race_buttons", "b" + std::to_string(id)).value_or("");
             float x = 0, y = 0;
             if (std::sscanf(s.c_str(), "%f,%f", &x, &y) == 2) moved_[id] = {std::clamp(x, 0.0f, 1.0f), std::clamp(y, 0.0f, 1.0f)};
@@ -59,6 +62,7 @@ public:
             char v[32] = "";
             if (it != moved_.end()) std::snprintf(v, sizeof v, "%.4f,%.4f", double(it->second.x), double(it->second.y));
             c.set("race_buttons", "b" + std::to_string(id), v);
+            c.set("race_buttons", "s" + std::to_string(id), sized_.count(id) ? std::to_string(sized_.at(id)) : std::string());
         }
     }
 
@@ -96,11 +100,15 @@ public:
         if (id < 0) return Press::None;
         if (editing) {
             if (id == kDone) editing = false;
-            else if (id == kDefaults) moved_.clear();
+            else if (id == kDefaults) moved_.clear(), sized_.clear();
+            else if (id == kBigger || id == kSmaller) {
+                if (chosen_ < 0) return Press::None;
+                sized_[chosen_] = std::clamp(size(chosen_) + (id == kBigger ? 0.15f : -0.15f), kSmallest, kLargest);
+            }
             else {
                 for (const Box& b : boxes_)
                     if (b.id == id) grab_x_ = x - b.x, grab_y_ = y - b.y, drag_w_ = b.w;
-                drag_ = id;
+                drag_ = chosen_ = id;
                 return Press::None;
             }
             return Press::Saved;
@@ -109,7 +117,7 @@ public:
         if (id == kFlash) flash = true, flash_finger_ = finger;
         if (id == kLeft) signal = signal == -1 ? 0 : -1;
         if (id == kRight) signal = signal == 1 ? 0 : 1;
-        if (id == kEdit) editing = true, panel = false, boost = flash = false;
+        if (id == kEdit) editing = true, panel = false, boost = flash = false, chosen_ = -1;
         if (id == kLamp || id == kFlash || id == kLeft || id == kRight || id == kEdit) return Press::None;
         if (id == kAbs) return Press::Abs;
         if (id == kPov) panel = !panel;
@@ -147,7 +155,7 @@ public:
 
     // The G-force meter: the dot is pushed as the driver is.
     void draw_g(gt3r::Ui& ui) const {
-        const float x = ui.width() - 50, y = 240;
+        const float x = ui.width() - 50, y = 264;
         ui.fill_round(x, y, 44, 44, 22, gt3r::Color{0, 0, 0, 150});
         ui.fill(x + 6, y + 22, 32, 1, gt3r::Color{255, 255, 255, 60});
         ui.fill(x + 22, y + 6, 1, 32, gt3r::Color{255, 255, 255, 60});
@@ -168,41 +176,55 @@ public:
             return;
         }
         if (!hybrid) boost = false;
-        const float x = ui.width() - 50;
-        const gt3r::Color dark{0, 0, 0, 150}, lit{200, 30, 30, 210}, white{255, 255, 255, 235};
-        const auto button = [&](int id, float bx, float by, float w, const char* label, bool on) {
-            if (const auto it = moved_.find(id); it != moved_.end())
-                bx = std::clamp(it->second.x * ui.width(), 0.0f, ui.width() - w), by = it->second.y * 480.0f;
-            boxes_.push_back({id, bx, by, w, 24});
-            ui.fill_round(bx, by, w, 24, 5, on ? lit : editing ? gt3r::Color{40, 90, 200, 220} : dark);
-            ui.text_center_in(bx, w, by + 8, label, white);
+        const float x = ui.width() - 8; // (the right column ends here)
+        const gt3r::Color dark{0, 0, 0, 150}, lit{200, 30, 30, 210}, green{30, 150, 70, 220}, white{255, 255, 255, 235};
+        // `bx` < 0: placed by its right edge at -bx. The box grows with the button's size.
+        const auto place = [&](int id, float bx, float by, float w) {
+            const float k = size(id), h = 24 * k;
+            w *= k;
+            if (bx < 0) bx = -bx - w;
+            if (const auto it = moved_.find(id); it != moved_.end()) bx = it->second.x * ui.width(), by = it->second.y * 480.0f;
+            return Box{id, std::clamp(bx, 0.0f, ui.width() - w), std::clamp(by, 0.0f, 480.0f - h), w, h};
         };
+        const auto paint = [&](const Box& b, const char* label, gt3r::Color fill) {
+            boxes_.push_back(b);
+            if (editing && b.id == chosen_) ui.fill_round(b.x - 3, b.y - 3, b.w + 6, b.h + 6, 8, gt3r::Color{255, 210, 40, 255});
+            ui.fill_round(b.x, b.y, b.w, b.h, 6, fill);
+            if (gt3r::Ui::text_width(label, 2) <= b.w - 6)
+                ui.text_big(b.x + (b.w - gt3r::Ui::text_width(label, 2)) / 2, b.y + b.h / 2 - 7, label, 2, white);
+            else ui.text_center_in(b.x, b.w, b.y + b.h / 2 - 4, label, white);
+        };
+        const gt3r::Color plain = editing ? gt3r::Color{40, 90, 200, 220} : dark;
+        const auto button = [&](int id, float bx, float by, float w, const char* label, bool on) { paint(place(id, bx, by, w), label, on ? lit : plain); };
         if (clean && !editing) {
-            const auto it = moved_.find(kClean);
-            const float cx = it != moved_.end() ? it->second.x * ui.width() : x, cy = it != moved_.end() ? it->second.y * 480.0f : 176;
-            boxes_.push_back({kClean, cx, cy, 44, 24}); // (unseen: a tap where it was brings the display back)
+            boxes_.push_back(place(kClean, -x, 172, 48)); // (unseen: a tap where it was brings the display back)
             return;
         }
-        button(kAbs, x, 116, 44, abs_on ? "ABS" : "ABS OFF", !abs_on);
-        button(kPov, x, 146, 44, "POV", panel);
-        button(kClean, x, 176, 44, "CINE", false);
-        button(kLamp, 8, 116, 52, high ? "JAUH" : "DEKAT", high);
-        button(kFlash, 8, 146, 52, "FLASH", flash);
+        button(kAbs, -x, 100, 48, abs_on ? "ABS" : "ABS OFF", !abs_on);
+        button(kPov, -x, 136, 48, "POV", panel);
+        button(kClean, -x, 172, 48, "CINE", false);
+        button(kLamp, 8, 100, 56, high ? "JAUH" : "DEKAT", high);
+        button(kFlash, 8, 136, 56, "FLASH", flash);
         const bool blink = (SDL_GetTicks() / 350) % 2 == 0;
-        button(kLeft, 8, 176, 52, "< SEIN", signal == -1 && blink);
-        button(kRight, 64, 176, 52, "SEIN >", signal == 1 && blink);
+        button(kLeft, 8, 172, 56, "< SEIN", signal == -1 && blink);
+        button(kRight, 8 + 56 * size(kLeft) + 6, 172, 56, "SEIN >", signal == 1 && blink);
         if (hybrid || editing) {
-            button(kBoost, x, 206, 44, ers ? "ERS" : "BOOST", boost);
-            float bx = x, by = 232;
-            if (const auto it = moved_.find(kBoost); it != moved_.end()) bx = it->second.x * ui.width(), by = it->second.y * 480.0f + 26;
-            ui.fill(bx, by, 44, 4, dark);
-            ui.fill(bx, by, 44 * std::clamp(store, 0.0f, 1.0f), 4, gt3r::Color{60, 220, 120, 230});
+            // A Hypercar's ERS works by itself: its box shows what it is doing. A hybrid's boost is held.
+            const Box b = place(kBoost, -x, 208, 48);
+            const int flow = sim::rules::player_ers;
+            paint(b, !ers ? "BOOST" : flow < 0 ? "REGEN" : "ERS", ers ? (flow > 0 ? lit : flow < 0 ? green : plain) : boost ? lit : plain);
+            ui.fill(b.x, b.y + b.h + 2, b.w, 4, dark);
+            ui.fill(b.x, b.y + b.h + 2, b.w * std::clamp(store, 0.0f, 1.0f), 4, gt3r::Color{60, 220, 120, 230});
         }
         if (editing) {
             const float left = (ui.width() - 210) / 2;
-            ui.text_center(196, "GESER TOMBOL KE TEMPAT BARU", white);
-            button(kDefaults, left, 212, 100, "STANDAR", false);
-            button(kDone, left + 110, 212, 100, "SELESAI", true);
+            ui.text_center(150, "GESER TOMBOL KE TEMPAT BARU", white);
+            ui.text_center(164, "PILIH TOMBOL LALU ATUR UKURANNYA", white);
+            const auto fixed = [&](int id, float bx, float by, const char* label, gt3r::Color fill) { paint(Box{id, bx, by, 100, 30}, label, fill); };
+            fixed(kSmaller, left, 182, "KECILKAN", dark);
+            fixed(kBigger, left + 110, 182, "BESARKAN", dark);
+            fixed(kDefaults, left, 218, "STANDAR", dark);
+            fixed(kDone, left + 110, 218, "SELESAI", lit);
             return;
         }
         if (!panel) return;
@@ -224,7 +246,8 @@ public:
 
 private:
     static constexpr int kRows = 5, kAbs = 0, kPov = 1, kClean = 2, kBoost = 3, kReset = 4, kClose = 5, kStep = 40;
-    static constexpr int kLamp = 6, kFlash = 7, kLeft = 8, kRight = 9, kEdit = 30, kDone = 31, kDefaults = 32;
+    static constexpr int kLamp = 6, kFlash = 7, kLeft = 8, kRight = 9, kEdit = 30, kDone = 31, kDefaults = 32, kBigger = 33, kSmaller = 34;
+    static constexpr float kUsual = 1.3f, kSmallest = 0.9f, kLargest = 2.5f;
     static constexpr int kMovable[] = {kAbs, kPov, kClean, kBoost, kLamp, kFlash, kLeft, kRight};
     static constexpr float kLow[kRows] = {0.6f, -0.8f, -0.5f, -2.0f, -20}, kHigh[kRows] = {1.6f, 0.8f, 1.0f, 2.0f, 20},
                            kBy[kRows] = {0.05f, 0.05f, 0.05f, 0.1f, 1};
@@ -237,6 +260,11 @@ private:
         int id;
         float x, y, w, h;
     };
+    // A button's size; the panel's own keys stay as they are.
+    float size(int id) const {
+        if (const auto it = sized_.find(id); it != sized_.end()) return it->second;
+        return std::find(std::begin(kMovable), std::end(kMovable), id) != std::end(kMovable) ? kUsual : 1.0f;
+    }
     int find(float x, float y) const {
         for (const Box& b : boxes_)
             if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) return b.id;
@@ -254,7 +282,8 @@ private:
     }
     std::vector<Box> boxes_;
     std::map<int, SDL_FPoint> moved_; // a button's place as fractions of the screen; absent: the usual one
-    int drag_ = -1;
+    std::map<int, float> sized_;      // ... and its size; absent: the usual one
+    int drag_ = -1, chosen_ = -1;
     float grab_x_ = 0, grab_y_ = 0, drag_w_ = 44, screen_w_ = 0;
     SDL_FingerID flash_finger_ = 0;
     SDL_FingerID boost_finger_ = 0;

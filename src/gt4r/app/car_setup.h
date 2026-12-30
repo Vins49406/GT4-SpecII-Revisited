@@ -44,7 +44,7 @@ public:
             v = int(std::clamp(std::strtol(p, &end, 10), -2l, 4l));
             p = *end == ',' ? end + 1 : end;
         }
-        if (!hypercar_) sim::rules::player_tune[sim::rules::kErs] = 0;
+        sim::rules::player_tune[sim::rules::kErs] = hypercar_ ? 1 : 0; // (sealed: not a set-up choice)
     }
     // Le Mans Hypercars and LMDh cars, by what their names say.
     static bool is_hypercar(std::string s) {
@@ -90,7 +90,6 @@ public:
         const int by = at >= 0 && at < 40 ? -1 : at >= 200 && at < 240 ? 1 : 0;
         if (!by) return Press::None;
         const Row& r = rows()[i];
-        if (r.id == sim::rules::kErs && !hypercar_) return Press::None;
         int& v = sim::rules::player_tune[size_t(r.id)];
         v = std::clamp(v + by, r.low, r.high);
         return Press::Changed;
@@ -110,7 +109,6 @@ public:
         ui.text_center(26, "SETELAN MOBIL", white);
         for (int i = 0; i < kRows; ++i) {
             const Row& r = rows()[i];
-            if (r.id == sim::rules::kErs && !hypercar_) continue;
             const float x = left_ + 250.0f * float(i / kColumn), y = kTop + 30.0f * float(i % kColumn);
             const int v = sim::rules::player_tune[size_t(r.id)];
             char text[64];
@@ -130,7 +128,7 @@ private:
         int id, low, high;
         const char* const* words; // (none: a step from the car's own)
     };
-    static constexpr int kRows = 18, kColumn = 9;
+    static constexpr int kRows = 17, kColumn = 9;
     static constexpr float kTop = 56, kFootY = 340, kButtonY = 8;
     static const Row* rows() {
         namespace r = sim::rules;
@@ -139,14 +137,13 @@ private:
         static constexpr const char* kPedal[] = {"Halus", "Standar", "Tajam"};
         static constexpr const char* kFuel[] = {"Bawaan", "25%", "50%", "75%", "100%"};
         static constexpr const char* kAbs[] = {"Rendah", "Standar", "Tinggi"};
-        static constexpr const char* kOnOff[] = {"Off", "On"};
         static const Row kList[kRows] = {
             {"Per depan", r::kSpringF, -2, 2, nullptr}, {"Per belakang", r::kSpringR, -2, 2, nullptr},
             {"Tinggi mobil", r::kRide, -2, 2, nullptr}, {"Redaman tekan", r::kBumpDamp, -2, 2, nullptr},
             {"Redaman balik", r::kRebound, -2, 2, nullptr}, {"ARB depan", r::kArbF, -2, 2, nullptr},
             {"ARB belakang", r::kArbR, -2, 2, nullptr}, {"Bump stop", r::kBumpStop, -2, 2, nullptr},
             {"Caster", r::kCaster, -2, 2, nullptr},
-            {"ERS Hypercar", r::kErs, 0, 1, kOnOff}, {"Tekanan rem", r::kBrakePressure, -2, 2, nullptr},
+            {"Tekanan rem", r::kBrakePressure, -2, 2, nullptr},
             {"Kampas", r::kBrakePads, -1, 1, kPads}, {"Pendingin rem", r::kBrakeCooling, -2, 2, nullptr},
             {"Engine map", r::kEngineMap, -1, 1, kMap}, {"Throttle", r::kThrottle, -1, 1, kPedal},
             {"Bensin", r::kFuelLoad, 0, 4, kFuel}, {"Rasio setir", r::kSteering, -2, 2, nullptr},

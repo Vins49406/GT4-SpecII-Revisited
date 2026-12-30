@@ -6585,7 +6585,8 @@ public:
         const bool monitor_up = monitor_ && race_->watched() && !race_->replaying();
         const bool license_fading = is_license(sequence_) && !prologue_hud_ && results_shown();
         sim::rules::player_abs_off = !app.video().abs;
-        sim::rules::player_boost = playing() && !online_ && extras_.boost; // (the BOOST / ERS button, held)
+        sim::rules::player_boost = playing() && !online_ && extras_.boost; // (the BOOST button, held)
+        if (!playing()) sim::rules::player_ers = 0;
         if (!extras_loaded_) extras_.load(app.config()), extras_loaded_ = true;
         if (race_) race_->povs = extras_.pov;
         if (playing() && !race_->shown().empty()) {
