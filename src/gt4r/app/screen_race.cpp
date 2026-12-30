@@ -19,6 +19,7 @@
 // the race display's language (JP, US, GB, ...: as the game's options give it, with their speed unit).
 
 #include "gt4r/sim/rules_aids.h"
+#include "gt4r/app/car_setup.h"
 #include "gt4r/app/race_extras.h"
 #include "app/replay_scrubber.h"
 #include "app/replay_timeline.h"
@@ -3960,6 +3961,8 @@ public:
     const RaceExtras::Pov* povs = nullptr;
     bool board_view = false;
     float push_side = 0, push_back = 0; // (the driver's head under the car's acceleration, simulation physics)
+    bool lamp_high = false, lamp_flash = false; // (the player's lamps, from the race's own buttons)
+    int turn_signal = 0;                        // (... and his indicators: -1 left, 1 right)
 
     void render(Ui& ui, const SDL_FRect& rect, bool look_back, bool stereo = false) {
         std::span<const race::CarState> cars = shown();
@@ -4009,7 +4012,7 @@ public:
         // The passes of the views the player does not drive in (the race's play mode 1 .. 4).
         race::EffectView fx;
         fx.replay = replaying_ || watched_ || demonstrating() || menu_scene_;
-        world_->set_effects(fx, effect_settings_);
+        world_->set_effects(fx, effect_settings_), world_->set_lamps(lamp_high, lamp_flash, turn_signal);
         vr::RaceEyes eyes;
         if (stereo && stereo_seat() && vr::race_eyes(*app_, pose, *stereo_seat(), cars[std::min(focus(), cars.size() - 1)], look_back || setup_.look_back, driver_x(), eyes)) {
             world_->render_eyes(ui, cars, eyes.head, eyes.reflection_view, eyes.eyes, focus(), pose.body_hidden && !eyes.own_car ? int(focus()) : -1);
@@ -4559,7 +4562,7 @@ public:
             world_->set_dissolve(false, 0, false);
             race::EffectView fx;
             fx.replay = true;
-            world_->set_effects(fx, effect_settings_);
+            world_->set_effects(fx, effect_settings_), world_->set_lamps(lamp_high, lamp_flash, turn_signal);
             world_->set_effects_blend(1);
             world_->set_lens(lens);
             world_->set_animations(moment);
@@ -4890,6 +4893,9 @@ public:
     void set_player_names(std::vector<std::string> names) { player_names_ = std::move(names); }
     const WorldEntry& entry(size_t i) const { return world_->setup().entries[i]; }
     size_t car_count() const { return world_->car_count(); }
+    // Ours: the player's set-up changed (the next run's cars are made again), and his ERS's store.
+    void mark_stale() { stale_ = true; }
+    float ers_store() const { return world_->ers_store(0); }
     const race::CourseScene& course() const { return world_->course(); }
     int mount() const { return mount_; }
     // The view the player drives with: not the course's cameras of a results page or a B-spec run (the view before them).
@@ -5950,7 +5956,7 @@ public:
         return {.ghost = race_->ghost_to_switch(), .line = race_->line_to_switch(), .ghost_off = race_->ghost_off(), .line_off = race_->line_off()};
     }
     // The pit stop menu's items, tapped before any on-screen control over them.
-    bool takes_touch(float x, float y) const override { return extras_.hit(x, y, playing()) || (pit_open_ && pit_ && !race_->replaying() && RaceHud::movie_button_at(*pit_, x, y)); }
+    bool takes_touch(float x, float y) const override { return extras_.hit(x, y, playing()) || car_setup_.open() || (pit_open_ && pit_ && !race_->replaying() && RaceHud::movie_button_at(*pit_, x, y)); }
     bool hides_controls() const override { return extras_.clean && playing(); }
     bool touch_top_row() const override { return race_ != nullptr; } // (its display's top corners under the menu layout's buttons)
     // A replay, a demonstration or a Prologue lesson's guide film watched: not a pause, a quick menu, the results or a replay
@@ -6411,6 +6417,11 @@ public:
 #endif
             return;
         }
+        if (race_ && quick_ && car_setup_.shown) {
+            const CarSetup::Press changed = car_setup_.event(e);
+            if (changed == CarSetup::Press::Changed) race_->mark_stale();
+            else if (changed == CarSetup::Press::Closed) car_setup_.save(app.config()), app.save_config();
+        }
         if (race_) {
             const RaceExtras::Press press = extras_.event(e, playing(), race_->board_view);
             if (press == RaceExtras::Press::Abs) {
@@ -6461,7 +6472,9 @@ public:
     void render(App& app, Ui& ui) override {
         render_race(app, ui);
         // Ours: the race's own buttons over it all.
-        extras_.draw(ui, playing(), app.video().abs, hud_state_.hybrid, hud_state_.hybrid_store, race_ && race_->board_view);
+        const bool ers = sim::rules::player_tune[sim::rules::kErs] != 0 && !hud_state_.hybrid;
+        extras_.draw(ui, playing(), app.video().abs, hud_state_.hybrid || ers, ers, ers && race_ ? race_->ers_store() : hud_state_.hybrid_store, race_ && race_->board_view);
+        if (quick_) car_setup_.draw(ui);
         if (playing() && sim::rules::sim_physics && !extras_.clean) extras_.draw_g(ui);
     }
 
@@ -6582,6 +6595,9 @@ public:
             const bool push = sim::rules::sim_physics && playing();
             race_->push_side = push ? std::clamp(-extras_.g_side * 0.02f, -0.05f, 0.05f) : 0;
             race_->push_back = push ? std::clamp(extras_.g_long * 0.025f, -0.06f, 0.06f) : 0;
+            race_->lamp_high = playing() && extras_.high;
+            race_->lamp_flash = playing() && extras_.flash;
+            race_->turn_signal = playing() ? extras_.signal : 0;
         }
         if (setup_.hud && !(extras_.clean && playing()) && !monitor_up && (!results_shown() || !is_license(sequence_) || (prologue_hud_ && license_page()) || license_fading)) {
             if (hud_ && hud_->ready()) {
@@ -8208,12 +8224,22 @@ private:
         }
         last_can_replay_ = can_replay;
         menus_->game().during_quick_menu = true;
+        offer_car_setup();
         try {
             menus_->start_project(menu::quick_project(sequence_));
         } catch (const std::exception& e) {
             menus_->note(std::string("stopped: ") + e.what());
             menus_->finish(); // (the page's command stays COMMAND_NOTHING: the sequence ends)
         }
+    }
+
+    // Ours: the SETUP button on the race's menus, with the chosen car's set-up (car_setup.h).
+    void offer_car_setup() {
+        car_setup_.shown = !is_license(sequence_) && sequence_ != "mission" && !menus_->is_prologue() && race_->car_count() > 0;
+        if (!car_setup_.shown) return;
+        const auto was = sim::rules::player_tune;
+        car_setup_.load(app_.config(), race_->entry(0).label, race_->car_name(0));
+        if (was != sim::rules::player_tune) race_->mark_stale();
     }
 
     // MQuickWork as the sequence fills it before its menu: the single race's (0x111A40, 0x111B50),
@@ -8388,6 +8414,7 @@ private:
     }
     void start_run(bool watched, bool demo = false, bool shown = false) {
         quick_ = false;
+        car_setup_.shown = false;
         leaving_ = false; // (an Exit of an earlier run on this screen: this run may be suspended again)
         if (!rebuild_resumed(app_)) return app_.pop();
         spectator_ = watched;
@@ -8668,8 +8695,10 @@ private:
         try {
             // The Options (app/options_tiles.h): Screen and Settings ask, OK opens ours over the race.
             options_tiles_.tidy(*menus_);
-            send_menu_keys(*menus_, m);
-            if (painter_) painter_->pointer(app, *menus_); // (taps and drags on the pages, as on the menus' own screen)
+            if (!car_setup_.holds_input()) { // (ours: the set-up panel is over the page)
+                send_menu_keys(*menus_, m);
+                if (painter_) painter_->pointer(app, *menus_); // (taps and drags on the pages, as on the menus' own screen)
+            }
             options_tiles_.take_accept(*menus_);
             grid_rows_.take_keys(app, *menus_);
             step_menus(app, dt);
@@ -9886,6 +9915,7 @@ private:
     HudState hud_state_;
     std::string error_;
     RaceExtras extras_;
+    CarSetup car_setup_;
     bool extras_loaded_ = false;
     bool paused_ = false, look_back_ = false, from_menus_ = false;
     bool touch_look_ = false; // a finger on the on-screen controls' open screen looks around (read_controls)

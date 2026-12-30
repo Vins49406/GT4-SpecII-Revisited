@@ -2940,6 +2940,47 @@ void RaceWorld::draw_view(Ui& ui, render::View3D& view3d, const SDL_FRect& rect,
             glows.add(m.overlay, rect, pose.view, pose.eye, frustum, m.glow_cars, blocked, &proj, &hist);
         }
     }
+    // Ours: the followed car's indicators, and its high beam and flash, as glows at the corners facing the camera.
+    if (n > 0 && !pose.on_board && !scene.split && hidden != 0 && (turn_signal_ != 0 || lamp_high_ || lamp_flash_)) {
+        const gt3r::render::Mat4 body = car_visuals_[0]->body_matrix(cars[0]);
+        const RVec lo = car_visuals_[0]->bounds_min(), hi = car_visuals_[0]->bounds_max();
+        const RVec right{pose.view.at(0, 0), pose.view.at(0, 1), pose.view.at(0, 2)}, up{pose.view.at(1, 0), pose.view.at(1, 1), pose.view.at(1, 2)},
+            back{pose.view.at(2, 0), pose.view.at(2, 1), pose.view.at(2, 2)};
+        const RVec ahead{cars[0].forward.x, cars[0].forward.y, cars[0].forward.z}, side{cars[0].right.x, cars[0].right.y, cars[0].right.z},
+            middle{cars[0].position.x, cars[0].position.y, cars[0].position.z};
+        const auto glow = [&](const RVec& at, float size, float red, float green, float blue) {
+            const RVec d = at - pose.eye;
+            const float depth = -render::dot(d, back);
+            if (depth < 0.5f) return;
+            const float x = (render::dot(d, right) * proj.at(0, 0) / depth + 1.0f) * 0.5f * rect.w;
+            const float y = (1.0f - render::dot(d, up) * proj.at(1, 1) / depth) * 0.5f * rect.h;
+            const float radius = std::clamp(rect.h * 0.5f * proj.at(1, 1) * size / depth, 3.0f, rect.h * 0.12f);
+            constexpr int kSides = 16;
+            std::array<gt3r::render::ScreenBatch::Vertex, kSides + 1> fan{};
+            std::array<u32, kSides * 3> tris{};
+            for (int i = 0; i <= kSides; ++i) {
+                auto& v = fan[size_t(i)];
+                const float angle = float(i) * (2.0f * kPi / kSides);
+                v.x = i < kSides ? x + std::cos(angle) * radius : x, v.y = i < kSides ? y + std::sin(angle) * radius : y;
+                v.rgba[0] = red, v.rgba[1] = green, v.rgba[2] = blue, v.rgba[3] = i < kSides ? 0.0f : 0.95f;
+            }
+            for (int i = 0; i < kSides; ++i) tris[size_t(i * 3)] = u32(kSides), tris[size_t(i * 3 + 1)] = u32(i), tris[size_t(i * 3 + 2)] = u32((i + 1) % kSides);
+            m.overlay.add(nullptr, fan.data(), fan.size(), tris.data(), tris.size());
+        };
+        const bool blink = (SDL_GetTicks() / 350) % 2 == 0;
+        const float height = lo.y + (hi.y - lo.y) * 0.4f;
+        for (const float z : {lo.z, hi.z}) { // (the model's front, then its back)
+            const bool front = z == lo.z;
+            for (const float x : {lo.x * 0.82f, hi.x * 0.82f}) {
+                const RVec at = body.transform_point({x, height, z});
+                const float facing = render::dot(pose.eye - at, ahead);
+                if (front ? facing <= 0 : facing >= 0) continue;
+                const bool on_right = render::dot(at - middle, side) > 0;
+                if (turn_signal_ != 0 && blink && on_right == (turn_signal_ > 0)) glow(at, 0.22f, 1.0f, 0.55f, 0.05f);
+                else if (front && (lamp_high_ || lamp_flash_)) glow(at, lamp_flash_ ? 0.55f : 0.34f, 1.0f, 0.97f, 0.9f);
+            }
+        }
+    }
     // A mod course's darkness and lightning flash (race/weather.h): under the glare and the glows added above (drawn first).
     if (const bool night = app_.video().night && !night_; night || m.weather_on()) { // (ours: the night race darkens a day course)
         gt3r::render::ScreenBatch w;
@@ -2975,10 +3016,11 @@ void RaceWorld::draw_view(Ui& ui, render::View3D& view3d, const SDL_FRect& rect,
                             const race::CarState& car = cars[k];
                             const float dx = p.x - car.position.x, dz = p.z - car.position.z;
                             const float ahead = dx * car.forward.x + dz * car.forward.z - 1.8f;
-                            if (ahead <= 0 || ahead >= reach) continue;
+                            const float far = k == 0 && (lamp_high_ || lamp_flash_) ? reach * 1.8f : reach; // (ours: high beam)
+                            if (ahead <= 0 || ahead >= far) continue;
                             const float side = std::fabs(dx * car.right.x + dz * car.right.z) / (1.8f + ahead * 0.28f);
                             if (side >= 1) continue;
-                            const float far_fade = 1.0f - (ahead / reach) * (ahead / reach);
+                            const float far_fade = 1.0f - (ahead / far) * (ahead / far);
                             lit = std::max(lit, far_fade * (1.0f - side * side) * std::min(1.0f, ahead / 3.0f));
                         }
                     }
@@ -3068,7 +3110,18 @@ void RaceWorld::draw_view(Ui& ui, render::View3D& view3d, const SDL_FRect& rect,
             car.braking = cars[i].brake_lamps;
             car.body_hidden = int(i) == hidden;
             car.ray_traced = o.cinema.tier3 && o.cinema.rt_mode > 0;
-            gt3r::race::add_car_lights(m.cinema_lights, car, o.cinema.night_course, o.cinema.wet_road);
+            // (ours: the night race's beams too, and the followed car's high beam and flash, further and brighter)
+            const bool boosted = i == 0 && (lamp_high_ || lamp_flash_);
+            const size_t before = m.cinema_lights.size();
+            car.lamps_on = car.lamps_on || boosted || app_.video().night;
+            gt3r::race::add_car_lights(m.cinema_lights, car, o.cinema.night_course || app_.video().night || (i == 0 && lamp_flash_), o.cinema.wet_road);
+            if (boosted)
+                for (size_t k = before; k < m.cinema_lights.size(); ++k) {
+                    render::CinemaLight& l = m.cinema_lights[k];
+                    if (l.rgb[1] < 0.5f * l.rgb[0]) continue; // (the tail lamps)
+                    l.range *= 1.8f;
+                    for (float& v : l.rgb) v *= 1.5f;
+                }
         }
         if (!m.world_lamps_ready) {
             m.lamps.collect_world_lamps(m.world_lamps);

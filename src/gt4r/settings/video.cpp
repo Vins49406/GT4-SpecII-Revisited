@@ -68,14 +68,12 @@ Video Video::load(const gt3r::IniDocument& c) {
     v.show_fps = flag(c, "show_fps", v.show_fps);
     v.abs = gt3r::to_lower(c.get(kSection, "abs").value_or("on")) != "off";
     v.sim_physics = gt3r::to_lower(c.get(kSection, "physics").value_or("original")) == "simulation";
-    for (int i = 0; i < sim::rules::kTunes; ++i)
-        v.tune[size_t(i)] = std::clamp(std::atoi(c.get(kSection, "tune" + std::to_string(i)).value_or("0").c_str()), -2, 4);
     v.night = flag(c, "night", v.night);
     v.race_laps = std::clamp(std::atoi(c.get(kSection, "race_laps").value_or("0").c_str()), 0, 99);
     v.race_tire = std::clamp(std::atoi(c.get(kSection, "race_tire").value_or("0").c_str()), 0, 9);
     v.ai_level = std::clamp(std::atoi(c.get(kSection, "ai_level").value_or("0").c_str()), -1, 1);
     v.headlights = std::clamp(std::atoi(c.get(kSection, "headlights").value_or("1").c_str()), 0, 2);
-    sim::rules::sim_physics = v.sim_physics, sim::rules::player_tune = v.tune, sim::rules::ai_level = v.ai_level;
+    sim::rules::sim_physics = v.sim_physics, sim::rules::ai_level = v.ai_level;
     {
         const std::string text = c.get(kSection, "race_display").value_or("original");
         const std::string_view word = gt3r::trim(text);
@@ -143,14 +141,12 @@ void Video::save(gt3r::IniDocument& c) const {
     on_off("show_fps", show_fps, was.show_fps);
     if (abs != was.abs) c.set(kSection, "abs", abs ? "on" : "off");
     if (sim_physics != was.sim_physics) c.set(kSection, "physics", sim_physics ? "simulation" : "original");
-    for (int i = 0; i < sim::rules::kTunes; ++i)
-        if (tune[size_t(i)] != was.tune[size_t(i)]) c.set(kSection, "tune" + std::to_string(i), std::to_string(tune[size_t(i)]));
     on_off("night", night, was.night);
     if (race_laps != was.race_laps) c.set(kSection, "race_laps", std::to_string(race_laps));
     if (race_tire != was.race_tire) c.set(kSection, "race_tire", std::to_string(race_tire));
     if (ai_level != was.ai_level) c.set(kSection, "ai_level", std::to_string(ai_level));
     if (headlights != was.headlights) c.set(kSection, "headlights", std::to_string(headlights));
-    sim::rules::sim_physics = sim_physics, sim::rules::player_tune = tune, sim::rules::ai_level = ai_level;
+    sim::rules::sim_physics = sim_physics, sim::rules::ai_level = ai_level;
     if (race_display != was.race_display || race_display_mod != was.race_display_mod)
         c.set(kSection, "race_display", race_display == RaceDisplay::Mod ? "mod:" + race_display_mod : race_display == RaceDisplay::Gt7 ? "gt7" : "original");
     on_off("fps_resolution", fps_resolution, was.fps_resolution);

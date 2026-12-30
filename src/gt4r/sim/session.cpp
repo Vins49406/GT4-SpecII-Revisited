@@ -411,7 +411,17 @@ void Session::apply_tune(std::span<const Entry> entries) {
             s.bump_limit = s.x_static + (s.bump_limit - s.x_static) * F(1.0f + 0.15f * float(t[rules::kBumpStop]));
             scale(c.p.brake_torque[a], 1.0f + 0.08f * float(t[rules::kBrakePressure]));
             scale(g.aids.slip_scale[a], 1.0f - 0.18f * float(t[rules::kAbsLevel]));
+            const float spring = 1.0f + 0.10f * float(t[a == 0 ? rules::kSpringF : rules::kSpringR]);
+            scale(s.k, spring), scale(s.k2, spring);
+            scale(s.anti_roll, 1.0f + 0.20f * float(t[a == 0 ? rules::kArbF : rules::kArbR]));
+            const float bump = 1.0f + 0.12f * float(t[rules::kBumpDamp]);
+            scale(s.bump_g, bump), scale(s.bump_o, bump);
+            const float rebound = 1.0f + 0.12f * float(t[rules::kRebound]);
+            scale(s.reb_g, rebound), scale(s.reb_o, rebound);
+            scale(c.p.ride_height[a], 1.0f + 0.03f * float(t[rules::kRide]));
         }
+        scale(c.p.cog_height, 1.0f + 0.03f * float(t[rules::kRide]));
+        if (t[rules::kErs] != 0 && g.drive.d.kind != 3) g.drive.hybrid.store = F(1.0f); // (ours: the ERS starts full)
         scale(c.p.steer_camber, 1.0f + 0.25f * float(t[rules::kCaster]));
         const float map = t[rules::kEngineMap] < 0 ? 0.9f : t[rules::kEngineMap] > 0 ? 1.05f : 1.0f;
         for (auto& v : g.drive.e.torque.y) scale(v, map);

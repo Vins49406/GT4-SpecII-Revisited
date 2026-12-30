@@ -285,6 +285,13 @@ public:
     }
     // Seconds of the physics' steps run (the countdown's too; 0 without a session).
     double run_time() const { return session_ ? session_->run_time() : 0; }
+    // Ours: the player's high beam, pass flash and turn indicators (-1 left, 1 right).
+    void set_lamps(bool high, bool flash, int signal) { lamp_high_ = high, lamp_flash_ = flash, turn_signal_ = signal; }
+    // Ours: what is in a car's ERS (the hybrid's store, 0 .. 1).
+    float ers_store(size_t car) const {
+        if (!session_ || !session_->gt4_rules() || car >= session_->cars().size()) return 0;
+        return session_->gt4_record(car).drive.hybrid.store.host();
+    }
     // A hybrid's panel as Gran Turismo 4's display fills it (RaceDisplay::vf2 0x39E704 .. 0x39E898; false: another car, or off its
     // rules): the box's flags (0x368420) and its store in eighths (0x368498), the economy display's value in km per liter
     // (0x3684E8: F + 0x4BE x 0.1; 🔎 a flag of the race's, + 0x1F85D, has it worked out afresh from F + 0x4C4 / + 0x4C8), the
@@ -859,6 +866,8 @@ private:
     race::ReplayEffects effects_;
     race::EffectView effect_view_;
     race::ReplayEffectSettings effect_settings_;
+    bool lamp_high_ = false, lamp_flash_ = false;
+    int turn_signal_ = 0;
     Uint64 cinema_prev_ns_ = 0;
     float cinema_ema_dt_ = 1.0f / 60.0f;
     std::optional<Lens> lens_;

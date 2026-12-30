@@ -1,5 +1,6 @@
 // Gran Turismo 4's own routines of the race step: the engine, clutch, gearbox and driveline (rules_drive.h).
 
+#include "gt4r/sim/player_tune.h"
 #include "gt4r/sim/rules_aids.h"
 #include "gt4r/sim/rules_drive.h"
 
@@ -675,6 +676,17 @@ void axle_step(ex::Car& c, DriveExtra& x, const WheelLayout& l, const DriveTable
             te = te + m * throttle;
         } else
             te = engine_torque(c, x, c.throttle);
+        // Ours: a Hypercar's ERS (the set-up's): the button adds torque from the store, braking fills it again.
+        if (player_tune[kErs] != 0 && c.driver_kind == 0 && c.control == 0) {
+            if (player_boost && c.gear > 0 && c.clutch == 1 && k0 < x.hybrid.store) {
+                te = te * F(1.2f);
+                x.hybrid.store = x.hybrid.store - c.dt * F(0.1f);
+                if (x.hybrid.store < k0) x.hybrid.store = k0;
+            } else if (k0 < c.brake_pedal) {
+                x.hybrid.store = x.hybrid.store + c.dt * F(0.12f);
+                if (F(1.0f) < x.hybrid.store) x.hybrid.store = F(1.0f);
+            }
+        }
         if (c.clutch == 1) tc = te;
         else {
             if (c.clutch == 3) tc = d.shift_clutch_torque;

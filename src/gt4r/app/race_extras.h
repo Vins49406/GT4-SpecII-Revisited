@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,9 @@ public:
     Pov pov[2]; // [0] a chase view, [1] a place on the car
     float g_side = 0, g_long = 0; // the car's acceleration (g): to the right, forward
     bool clean = false, panel = false, boost = false;
+    bool high = false, flash = false; // the lamps: high beam; the pass flash, while held
+    int signal = 0;                   // the turn indicators: -1 left, 1 right
+    bool editing = false;             // the buttons are being dragged to other places
 
     template <class Config> void load(const Config& c) {
         for (int b = 0; b < 2; ++b)
@@ -36,6 +40,12 @@ public:
                 const std::string s = c.get("pov", key(b, i)).value_or("");
                 if (!s.empty()) field(pov[b], i) = std::clamp(float(std::atof(s.c_str())), kLow[i], kHigh[i]);
             }
+        moved_.clear();
+        for (const int id : kMovable) {
+            const std::string s = c.get("race_buttons", "b" + std::to_string(id)).value_or("");
+            float x = 0, y = 0;
+            if (std::sscanf(s.c_str(), "%f,%f", &x, &y) == 2) moved_[id] = {std::clamp(x, 0.0f, 1.0f), std::clamp(y, 0.0f, 1.0f)};
+        }
     }
     template <class Config> void save(Config& c) const {
         for (int b = 0; b < 2; ++b)
@@ -44,6 +54,12 @@ public:
                 std::snprintf(v, sizeof v, "%.3f", double(field(const_cast<Pov&>(pov[b]), i)));
                 c.set("pov", key(b, i), v);
             }
+        for (const int id : kMovable) {
+            const auto it = moved_.find(id);
+            char v[32] = "";
+            if (it != moved_.end()) std::snprintf(v, sizeof v, "%.4f,%.4f", double(it->second.x), double(it->second.y));
+            c.set("race_buttons", "b" + std::to_string(id), v);
+        }
     }
 
     static void apply(const Pov& p, gt3r::render::Vec3& eye, gt3r::render::Mat4& view, float& fov) {
@@ -55,15 +71,21 @@ public:
     }
 
     // Whether a finger at (x, y) is on one of these (`live`: the player drives).
-    bool hit(float x, float y, bool live) const { return live && find(x, y) >= 0; }
+    bool hit(float x, float y, bool live) const { return live && (editing || find(x, y) >= 0); }
 
     // A finger or the mouse down / up. `board`: the view adjusted is a place on the car.
     Press event(const SDL_Event& e, bool live, bool board) {
         if (e.type == SDL_EVENT_FINGER_UP || e.type == SDL_EVENT_FINGER_CANCELED) {
             if (e.tfinger.fingerID == boost_finger_) boost = false;
-            return Press::None;
+            if (e.tfinger.fingerID == flash_finger_) flash = false;
+            return drop();
         }
-        if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.which != SDL_TOUCH_MOUSEID) boost = false;
+        if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.which != SDL_TOUCH_MOUSEID) {
+            boost = flash = false;
+            return drop();
+        }
+        if (drag_ >= 0 && e.type == SDL_EVENT_FINGER_MOTION) return drag(e.tfinger.x, e.tfinger.y);
+        if (drag_ >= 0 && e.type == SDL_EVENT_MOUSE_MOTION && e.motion.which != SDL_TOUCH_MOUSEID) return drag(e.motion.x, e.motion.y);
         float x = 0, y = 0;
         SDL_FingerID finger = 0;
         if (e.type == SDL_EVENT_FINGER_DOWN && e.tfinger.touchID != SDL_MOUSE_TOUCHID) x = e.tfinger.x, y = e.tfinger.y, finger = e.tfinger.fingerID;
@@ -72,6 +94,23 @@ public:
         if (!live) return Press::None;
         const int id = find(x, y);
         if (id < 0) return Press::None;
+        if (editing) {
+            if (id == kDone) editing = false;
+            else if (id == kDefaults) moved_.clear();
+            else {
+                for (const Box& b : boxes_)
+                    if (b.id == id) grab_x_ = x - b.x, grab_y_ = y - b.y, drag_w_ = b.w;
+                drag_ = id;
+                return Press::None;
+            }
+            return Press::Saved;
+        }
+        if (id == kLamp) high = !high;
+        if (id == kFlash) flash = true, flash_finger_ = finger;
+        if (id == kLeft) signal = signal == -1 ? 0 : -1;
+        if (id == kRight) signal = signal == 1 ? 0 : 1;
+        if (id == kEdit) editing = true, panel = false, boost = flash = false;
+        if (id == kLamp || id == kFlash || id == kLeft || id == kRight || id == kEdit) return Press::None;
         if (id == kAbs) return Press::Abs;
         if (id == kPov) panel = !panel;
         else if (id == kClean) clean = !clean, panel = false;
@@ -120,36 +159,56 @@ public:
     }
 
     // Lays the buttons out for this frame and draws them.
-    void draw(gt3r::Ui& ui, bool live, bool abs_on, bool hybrid, float store, bool board) {
+    void draw(gt3r::Ui& ui, bool live, bool abs_on, bool hybrid, bool ers, float store, bool board) {
         boxes_.clear();
+        screen_w_ = ui.width();
         if (!live) {
-            boost = panel = false;
+            boost = panel = flash = editing = false;
+            drag_ = -1;
             return;
         }
         if (!hybrid) boost = false;
         const float x = ui.width() - 50;
         const gt3r::Color dark{0, 0, 0, 150}, lit{200, 30, 30, 210}, white{255, 255, 255, 235};
         const auto button = [&](int id, float bx, float by, float w, const char* label, bool on) {
+            if (const auto it = moved_.find(id); it != moved_.end())
+                bx = std::clamp(it->second.x * ui.width(), 0.0f, ui.width() - w), by = it->second.y * 480.0f;
             boxes_.push_back({id, bx, by, w, 24});
-            ui.fill_round(bx, by, w, 24, 5, on ? lit : dark);
+            ui.fill_round(bx, by, w, 24, 5, on ? lit : editing ? gt3r::Color{40, 90, 200, 220} : dark);
             ui.text_center_in(bx, w, by + 8, label, white);
         };
-        if (clean) {
-            boxes_.push_back({kClean, x, 176, 44, 24}); // (unseen: a tap where it was brings the display back)
+        if (clean && !editing) {
+            const auto it = moved_.find(kClean);
+            const float cx = it != moved_.end() ? it->second.x * ui.width() : x, cy = it != moved_.end() ? it->second.y * 480.0f : 176;
+            boxes_.push_back({kClean, cx, cy, 44, 24}); // (unseen: a tap where it was brings the display back)
             return;
         }
         button(kAbs, x, 116, 44, abs_on ? "ABS" : "ABS OFF", !abs_on);
         button(kPov, x, 146, 44, "POV", panel);
         button(kClean, x, 176, 44, "CINE", false);
-        if (hybrid) {
-            button(kBoost, x, 206, 44, "BOOST", boost);
-            ui.fill(x, 232, 44, 4, dark);
-            ui.fill(x, 232, 44 * std::clamp(store, 0.0f, 1.0f), 4, gt3r::Color{60, 220, 120, 230});
+        button(kLamp, 8, 116, 52, high ? "JAUH" : "DEKAT", high);
+        button(kFlash, 8, 146, 52, "FLASH", flash);
+        const bool blink = (SDL_GetTicks() / 350) % 2 == 0;
+        button(kLeft, 8, 176, 52, "< SEIN", signal == -1 && blink);
+        button(kRight, 64, 176, 52, "SEIN >", signal == 1 && blink);
+        if (hybrid || editing) {
+            button(kBoost, x, 206, 44, ers ? "ERS" : "BOOST", boost);
+            float bx = x, by = 232;
+            if (const auto it = moved_.find(kBoost); it != moved_.end()) bx = it->second.x * ui.width(), by = it->second.y * 480.0f + 26;
+            ui.fill(bx, by, 44, 4, dark);
+            ui.fill(bx, by, 44 * std::clamp(store, 0.0f, 1.0f), 4, gt3r::Color{60, 220, 120, 230});
+        }
+        if (editing) {
+            const float left = (ui.width() - 210) / 2;
+            ui.text_center(196, "GESER TOMBOL KE TEMPAT BARU", white);
+            button(kDefaults, left, 212, 100, "STANDAR", false);
+            button(kDone, left + 110, 212, 100, "SELESAI", true);
+            return;
         }
         if (!panel) return;
         const float left = (ui.width() - 210) / 2;
         static constexpr const char* kNames[kRows] = {"FOV", "Kiri / kanan", "Turun / naik", "Mundur / maju", "Tunduk"};
-        ui.fill_round(left - 6, 54, 222, 188, 8, gt3r::Color{0, 0, 0, 170});
+        ui.fill_round(left - 6, 54, 222, 218, 8, gt3r::Color{0, 0, 0, 170});
         for (int i = 0; i < kRows; ++i) {
             const float y = 60 + 30.0f * i;
             char v[48];
@@ -160,10 +219,13 @@ public:
         }
         button(kReset, left, 212, 100, "RESET", false);
         button(kClose, left + 110, 212, 100, "SIMPAN", false);
+        button(kEdit, left, 242, 210, "PINDAH TOMBOL", false);
     }
 
 private:
-    static constexpr int kRows = 5, kAbs = 0, kPov = 1, kClean = 2, kBoost = 3, kReset = 4, kClose = 5, kStep = 10;
+    static constexpr int kRows = 5, kAbs = 0, kPov = 1, kClean = 2, kBoost = 3, kReset = 4, kClose = 5, kStep = 40;
+    static constexpr int kLamp = 6, kFlash = 7, kLeft = 8, kRight = 9, kEdit = 30, kDone = 31, kDefaults = 32;
+    static constexpr int kMovable[] = {kAbs, kPov, kClean, kBoost, kLamp, kFlash, kLeft, kRight};
     static constexpr float kLow[kRows] = {0.6f, -0.8f, -0.5f, -2.0f, -20}, kHigh[kRows] = {1.6f, 0.8f, 1.0f, 2.0f, 20},
                            kBy[kRows] = {0.05f, 0.05f, 0.05f, 0.1f, 1};
     static float& field(Pov& p, int i) { return i == 0 ? p.fov : i == 1 ? p.side : i == 2 ? p.up : i == 3 ? p.forward : p.pitch; }
@@ -180,7 +242,21 @@ private:
             if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) return b.id;
         return -1;
     }
+    Press drag(float x, float y) {
+        if (screen_w_ > 0)
+            moved_[drag_] = {std::clamp(x - grab_x_, 0.0f, screen_w_ - drag_w_) / screen_w_, std::clamp(y - grab_y_, 0.0f, 454.0f) / 480.0f};
+        return Press::None;
+    }
+    Press drop() {
+        if (drag_ < 0) return Press::None;
+        drag_ = -1;
+        return Press::Saved;
+    }
     std::vector<Box> boxes_;
+    std::map<int, SDL_FPoint> moved_; // a button's place as fractions of the screen; absent: the usual one
+    int drag_ = -1;
+    float grab_x_ = 0, grab_y_ = 0, drag_w_ = 44, screen_w_ = 0;
+    SDL_FingerID flash_finger_ = 0;
     SDL_FingerID boost_finger_ = 0;
     Uint64 at_ = 0;
     gt3r::render::Vec3 was_{};

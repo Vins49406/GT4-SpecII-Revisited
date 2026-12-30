@@ -7,7 +7,7 @@
 namespace gt4r::sim::rules {
 
 // The player's car only. Each is a step from the car's own value (0).
-enum Tune { kCaster, kBumpStop, kBrakePressure, kBrakePads, kBrakeCooling, kEngineMap, kThrottle, kFuelLoad, kSteering, kAbsLevel, kTunes };
+enum Tune { kCaster, kBumpStop, kBrakePressure, kBrakePads, kBrakeCooling, kEngineMap, kThrottle, kFuelLoad, kSteering, kAbsLevel, kSpringF, kSpringR, kRide, kBumpDamp, kRebound, kArbF, kArbR, kErs, kTunes };
 inline std::array<int, kTunes> player_tune{};
 // Every car: the sharper physics.
 inline bool sim_physics = false;
