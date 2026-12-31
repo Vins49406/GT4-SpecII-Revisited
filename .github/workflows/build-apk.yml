@@ -1,0 +1,107 @@
+name: Build APK setir
+on:
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: sxdot/GT4-SpecII-Revisited
+          ref: db2cfb3d18a831189fd124a4329252e4d7e3d93e
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 21
+      - name: Tambalan setir kemudi
+        run: |
+          base64 -d > "$RUNNER_TEMP/steer.patch" <<'EOF'
+          ZGlmZiAtLWdpdCBhL3NyYy9ndDRyL3JhY2UvY2FyX3Zpc3VhbC5jcHAgYi9zcmMvZ3Q0ci9yYWNlL2Nhcl92aXN1YWwuY3BwCmlu
+          ZGV4IGYxZGZhZDAuLmIxMjIzMTMgMTAwNjQ0Ci0tLSBhL3NyYy9ndDRyL3JhY2UvY2FyX3Zpc3VhbC5jcHAKKysrIGIvc3JjL2d0
+          NHIvcmFjZS9jYXJfdmlzdWFsLmNwcApAQCAtNzUyLDYgKzc1MiwyOCBAQCBzdGQ6OnN0cmluZyB3aW5nX2JvZHlfbGF5ZXIoQnl0
+          ZVNwYW4gZ2xiKSB7CiAgICAgcmV0dXJuIHN0ZDo6ZmluZChsYXllcnMuYmVnaW4oKSwgbGF5ZXJzLmVuZCgpLCAid2luZ19ib2R5
+          IikgIT0gbGF5ZXJzLmVuZCgpID8gIndpbmdfYm9keSIgOiAiIjsKIH0KIAorLy8gQSBtb2QgYm9keSdzIHN0ZWVyaW5nIHdoZWVs
+          OiB0aGUgc2NlbmUgcm9vdCB3aG9zZSBleHRyYXMgbmFtZSB0aGUgbGF5ZXIgInN0ZWVyaW5nX3doZWVsIi4gSXRzIHRyYW5zbGF0
+          aW9uIGlzIHRoZSBwb2ludAorLy8gdGhlIHdoZWVsIHR1cm5zIGFib3V0LCBhYm91dCB0aGUgZ2xURiB6IGF4aXMuCitzdGQ6Om9w
+          dGlvbmFsPHN0ZDo6YXJyYXk8ZmxvYXQsIDM+PiBzdGVlcmluZ19waXZvdChCeXRlU3BhbiBnbGIpIHsKKyAgICBpZiAoZ2xiLnNp
+          emUoKSA8IDIwKSByZXR1cm4gc3RkOjpudWxsb3B0OworICAgIHUzMiBsZW5ndGggPSAwOworICAgIHN0ZDo6bWVtY3B5KCZsZW5n
+          dGgsIGdsYi5kYXRhKCkgKyAxMiwgNCk7CisgICAgaWYgKGxlbmd0aCA+IGdsYi5zaXplKCkgLSAyMCkgcmV0dXJuIHN0ZDo6bnVs
+          bG9wdDsKKyAgICBjb25zdCBhdXRvIGRvYyA9IGd0M3I6Ompzb246OlZhbHVlOjpwYXJzZShzdGQ6OnN0cmluZ192aWV3KHJlaW50
+          ZXJwcmV0X2Nhc3Q8Y29uc3QgY2hhcio+KGdsYi5kYXRhKCkpICsgMjAsIGxlbmd0aCkpOworICAgIGZvciAoY29uc3QgYXV0byYg
+          bm9kZSA6IGRvY1sibm9kZXMiXS5pdGVtcygpKQorICAgICAgICBpZiAobm9kZVsiZXh0cmFzIl1bImd0M3IiXVsibGF5ZXIiXS5z
+          dHJpbmcoKSA9PSAic3RlZXJpbmdfd2hlZWwiKSB7CisgICAgICAgICAgICBjb25zdCBhdXRvJiB0ID0gbm9kZVsidHJhbnNsYXRp
+          b24iXTsKKyAgICAgICAgICAgIGlmICh0LnNpemUoKSAhPSAzKSByZXR1cm4gc3RkOjpudWxsb3B0OworICAgICAgICAgICAgcmV0
+          dXJuIHN0ZDo6YXJyYXk8ZmxvYXQsIDM+e2Zsb2F0KHRbc2l6ZV90KDApXS5udW1iZXIoMCkpLCBmbG9hdCh0W3NpemVfdCgxKV0u
+          bnVtYmVyKDApKSwgZmxvYXQodFtzaXplX3QoMildLm51bWJlcigwKSl9OworICAgICAgICB9CisgICAgcmV0dXJuIHN0ZDo6bnVs
+          bG9wdDsKK30KKworc3RydWN0IFN0ZWVyaW5nV2hlZWwgeworICAgIHNjZW5lOjpNb2RlbCBtb2RlbDsKKyAgICBzdGQ6OmFycmF5
+          PGZsb2F0LCAzPiBwaXZvdHt9OyAvLyB0aGUgYm9keSdzIGZyYW1lCit9OworCiBzdGQ6OnZlY3RvcjxTcGVlZFBvc2U+IHNwZWVk
+          X3Bvc2VzKEJ5dGVTcGFuIGdsYiwgY29uc3QgZ3Qzcjo6R2xiT3B0aW9ucyYgb3B0aW9ucywgY29uc3Qgc2NlbmU6Ok1vZGVsJiBy
+          ZXN0KSB7CiAgICAgc3RkOjp2ZWN0b3I8U3BlZWRQb3NlPiBwb3NlczsKICAgICBjb25zdCBhdXRvIGxheWVycyA9IGd0M3I6Omds
+          Yl9sYXllcnMoZ2xiKTsKQEAgLTgzMSw3ICs4NTMsOCBAQCByZW5kZXI6OlZlYzMgZml0X3BvaW50KGNvbnN0IGd0M3I6OkJvZHlG
+          aXQmIGYsIHJlbmRlcjo6VmVjMyBwKSB7CiAvLyBhbnkgbW9kZGVyLWF1dGhvcmVkIExPRCAwLzEvMiBub2RlcyBhbmQgZ2VuZXJh
+          dGVzIExPRCAxLzIgYXV0b21hdGljYWxseSBmb3Igc2luZ2xlLUxPRCBoaWdoLXBvbHkgYm9kaWVzLiBJdHMgcmVmbGVjdGlvbgog
+          Ly8gcGFzc2VzIGFyZSB3ZWlnaGVkIGFzIHRoZSBtb2RlbCdzIG93biBwYWludCdzIGFyZTogdGhlIGNvdXJzZSdzIGZhY3RvcnMs
+          IGFzIEdUNCBkcmF3cyBhIGNhciAod2VpZ2hfcmVmbGVjdGlvbnMpLCBleGNlcHQgYQogLy8gbWF0ZXJpYWwgd2hvc2Ugc2V0dGlu
+          Z3MgZ2l2ZSBpdHMgcGFzcyByb3dzIG9mIGl0cyBvd24gKFttYXRlcmlhbC48bmFtZT5dIHJlZmxlY3Rpb25fYzAgLyBfYzEpLCBs
+          aWtlIGEgZHJhdydzIG93biBmYWN0b3JzLgotc2NlbmU6Ok1vZGVsIG93bl9ib2R5KGNvbnN0IE1vZENhckJvZHkmIGIsIGNvbnN0
+          IENhclNwZWMmIHNwZWMsIGNvbnN0IHN0ZDo6c3RyaW5nJiBuYW1lLCBib29sIGdlbmVyYXRlX2xvZHMsIGludCBzcG9pbGVyLCBz
+          dGQ6OnZlY3RvcjxTcGVlZFBvc2U+JiBwb3Nlcykgeworc2NlbmU6Ok1vZGVsIG93bl9ib2R5KGNvbnN0IE1vZENhckJvZHkmIGIs
+          IGNvbnN0IENhclNwZWMmIHNwZWMsIGNvbnN0IHN0ZDo6c3RyaW5nJiBuYW1lLCBib29sIGdlbmVyYXRlX2xvZHMsIGludCBzcG9p
+          bGVyLCBzdGQ6OnZlY3RvcjxTcGVlZFBvc2U+JiBwb3NlcywKKyAgICAgICAgICAgICAgICAgICAgICBzdGQ6Om9wdGlvbmFsPFN0
+          ZWVyaW5nV2hlZWw+JiBzdGVlcmluZykgewogICAgIGd0M3I6OkdsYk9wdGlvbnMgZ287CiAgICAgZ28ucGFpbnQgPSBiLnBhaW50
+          OwogICAgIGdvLmdlbmVyYXRlX2xvZHMgPSBnZW5lcmF0ZV9sb2RzOwpAQCAtODU3LDYgKzg4MCwxOCBAQCBzY2VuZTo6TW9kZWwg
+          b3duX2JvZHkoY29uc3QgTW9kQ2FyQm9keSYgYiwgY29uc3QgQ2FyU3BlYyYgc3BlYywgY29uc3Qgc3RkOjpzdHJpbgogICAgIH07
+          CiAgICAgbG93ZXIobSk7CiAgICAgZm9yIChhdXRvJiBwb3NlIDogcG9zZXMpIGxvd2VyKHBvc2UubW9kZWwpOworICAgIHRyeSB7
+          CisgICAgICAgIGlmIChjb25zdCBhdXRvIGF0ID0gc3RlZXJpbmdfcGl2b3QoKmIuZ2xiKSkgeworICAgICAgICAgICAgYXV0byBv
+          cHQgPSBnbzsKKyAgICAgICAgICAgIG9wdC5sYXllciA9ICJzdGVlcmluZ193aGVlbCI7CisgICAgICAgICAgICBvcHQuZ2VuZXJh
+          dGVfbG9kcyA9IGZhbHNlOworICAgICAgICAgICAgU3RlZXJpbmdXaGVlbCB3e2d0M3I6OmxvYWRfZ2xiKCpiLmdsYiwgb3B0LCBu
+          YW1lICsgIi9zdGVlcmluZyIpLCB7LSgqYXQpWzBdLCAoKmF0KVsxXSAtIGRvd24sIC0oKmF0KVsyXX19OworICAgICAgICAgICAg
+          bG93ZXIody5tb2RlbCk7CisgICAgICAgICAgICBzdGVlcmluZyA9IHN0ZDo6bW92ZSh3KTsKKyAgICAgICAgfQorICAgIH0gY2F0
+          Y2ggKGNvbnN0IHN0ZDo6ZXhjZXB0aW9uJiBlKSB7CisgICAgICAgIExPR19XQVJOKCJDYXIgJXM6IGl0cyBzdGVlcmluZyB3aGVl
+          bDogJXMiLCBuYW1lLmNfc3RyKCksIGUud2hhdCgpKTsKKyAgICB9CiAgICAgbS5jb21wdXRlX2JvdW5kcygpOwogICAgIHJldHVy
+          biBtOwogfQpAQCAtMTA1OSwxMyArMTA5NCwyMiBAQCBDYXJWaXN1YWw6OkNhclZpc3VhbChyZW5kZXI6OkdwdUNvbnRleHQmIGN0
+          eCwgQnl0ZVNwYW4gZmlsZSwgQnl0ZVNwYW4gcGF0LCBjb25zdAogICAgIGNvbnN0IE1vZENhckJvZHkqIG1vZCA9IG9wdC5tb2Rf
+          Ym9keS5nZXQoKTsKICAgICBzdGQ6Om9wdGlvbmFsPHNjZW5lOjpNb2RlbD4gb3duOwogICAgIHN0ZDo6dmVjdG9yPFNwZWVkUG9z
+          ZT4gcG9zZXM7CisgICAgc3RkOjpvcHRpb25hbDxTdGVlcmluZ1doZWVsPiBzdGVlcmluZzsKICAgICBpZiAobW9kICYmIG1vZC0+
+          Z2xiKSB0cnkgewotICAgICAgICAgICAgb3duID0gb3duX2JvZHkoKm1vZCwgc3BlYywgbmFtZSwgb3B0LmdlbmVyYXRlX21vZF9s
+          b2RzLCBzcG9pbGVyLCBwb3Nlcyk7CisgICAgICAgICAgICBvd24gPSBvd25fYm9keSgqbW9kLCBzcGVjLCBuYW1lLCBvcHQuZ2Vu
+          ZXJhdGVfbW9kX2xvZHMsIHNwb2lsZXIsIHBvc2VzLCBzdGVlcmluZyk7CiAgICAgICAgICAgICBtb3ZpbmdfLnJlc2V0KCk7IC8v
+          ICh0aGUgbW9kZWwncyBtb3ZpbmcgcGFydHMgYXJlIGl0cyBib2R5J3MpCiAgICAgICAgICAgICBpZiAoIXBvc2VzLmVtcHR5KCkp
+          IHsKICAgICAgICAgICAgICAgICBtb3ZpbmdfID0gc3RkOjptYWtlX3VuaXF1ZTxNb3Zpbmc+KCk7CiAgICAgICAgICAgICAgICAg
+          Zm9yIChjb25zdCBhdXRvJiBwb3NlIDogcG9zZXMpIG1vdmluZ18tPndlaWdodHMucHVzaF9iYWNrKG1kbHM6OmtTcGVlZFBhcnRD
+          ZWxsICsgcG9zZS5zbG90KTsKICAgICAgICAgICAgIH0KKyAgICAgICAgICAgIGlmIChzdGVlcmluZykgeyAvLyAodHVybmVkIGFz
+          IGEgZGlzYyBjYXInczogY2FsbGJhY2sgOCwgYnkgdGhlIGRyaXZlcidzIHN0ZWVyaW5nIHdoZWVsIGFuZ2xlKQorICAgICAgICAg
+          ICAgICAgIGlmICghbW92aW5nXykgbW92aW5nXyA9IHN0ZDo6bWFrZV91bmlxdWU8TW92aW5nPigpOworICAgICAgICAgICAgICAg
+          IE1vdmluZzo6UGFydCBwYXJ0OworICAgICAgICAgICAgICAgIHBhcnQub3AgPSAweDA2LCBwYXJ0LmNlbGwgPSBtZGxzOjprU3Rl
+          ZXJpbmdXaGVlbFR1cm47CisgICAgICAgICAgICAgICAgcGFydC5waXZvdCA9IHsxLCAwLCAwLCAwLCAwLCAxLCAwLCAwLCAwLCAw
+          LCAxLCAwLCBzdGVlcmluZy0+cGl2b3RbMF0sIHN0ZWVyaW5nLT5waXZvdFsxXSwgc3RlZXJpbmctPnBpdm90WzJdLCAxfTsKKyAg
+          ICAgICAgICAgICAgICBwYXJ0LnBpdm90X2ludmVyc2UgPSBpbnZlcnNlX2FmZmluZShwYXJ0LnBpdm90KTsKKyAgICAgICAgICAg
+          ICAgICBtb3ZpbmdfLT5wYXJ0cy5wdXNoX2JhY2soc3RkOjptb3ZlKHBhcnQpKTsKKyAgICAgICAgICAgIH0KICAgICAgICAgICAg
+          IG93bl9ib2R5XyA9IHRydWU7CiAgICAgICAgIH0gY2F0Y2ggKGNvbnN0IHN0ZDo6ZXhjZXB0aW9uJiBlKSB7CiAgICAgICAgICAg
+          ICBMT0dfV0FSTigiQ2FyICVzOiBpdHMgYm9keSBvZiBpdHMgb3duICglcyk6ICVzOyB0aGUgbW9kZWwncyBpcyBkcmF3biIsIG5h
+          bWUuY19zdHIoKSwgbW9kLT5nbGJfcGF0aC5jX3N0cigpLCBlLndoYXQoKSk7CkBAIC0xMDkyLDcgKzExMzYsOCBAQCBDYXJWaXN1
+          YWw6OkNhclZpc3VhbChyZW5kZXI6OkdwdUNvbnRleHQmIGN0eCwgQnl0ZVNwYW4gZmlsZSwgQnl0ZVNwYW4gcGF0LCBjb25zdAog
+          ICAgICAgICB9CiAgICAgICAgIGlmIChtb3ZpbmdfKQogICAgICAgICAgICAgZm9yIChNb3Zpbmc6OlBhcnQmIHBhcnQgOiBtb3Zp
+          bmdfLT5wYXJ0cykgewotICAgICAgICAgICAgICAgIHNjZW5lOjpNb2RlbCBwbSA9IGJvZHlfbGV2ZWxzKGJyYWtlLCAtMSwgaW50
+          KHBhcnQuY2VsbCkpOworICAgICAgICAgICAgICAgIHNjZW5lOjpNb2RlbCBwbSA9IG93biA/IHNjZW5lOjpNb2RlbHt9IDogYm9k
+          eV9sZXZlbHMoYnJha2UsIC0xLCBpbnQocGFydC5jZWxsKSk7CisgICAgICAgICAgICAgICAgaWYgKG93bikgcG0gPSBzdGQ6Om1v
+          dmUoc3RlZXJpbmctPm1vZGVsKTsKICAgICAgICAgICAgICAgICBpZiAobW9kICYmIG1vZC0+Zml0KSBndDNyOjpmaXRfYm9keShw
+          bSwgKm1vZC0+Zml0KTsKICAgICAgICAgICAgICAgICB0b19ncHUocGFydC5ncHVbc2l6ZV90KGJyYWtlKV0sIHN0ZDo6bW92ZShw
+          bSkpOwogICAgICAgICAgICAgfQo=
+          EOF
+          git apply "$RUNNER_TEMP/steer.patch"
+      - name: NDK dan CMake
+        run: |
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
+      - name: Ambil SDL
+        run: android/fetch-sdl.sh
+      - name: Build APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug -Pabis=arm64-v8a
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gt4-r-spec-setir-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
